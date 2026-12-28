@@ -22,6 +22,8 @@
 - [x] **Важная находка:** в metadata есть класс `GorillaLocomotion.DesktopTestControls` — в игре, вероятно, уже есть flat/desktop-режим или тестовое управление с клавиатуры. Также есть `TagGame`, `Player`, `VRPhysicsRig`, `PlayerList`, `ModPanel` и др.
 - [x] Сделан и запушен в `velikiyrazrabotchik/fake-openxr-kord` минимальный stub `libopenxr_loader.so` (CMake + GitHub Actions, артефакт собран успешно) — запасной вариант, если понадобится подменить OpenXR loader.
 - [x] Создан этот приватный репозиторий `velikiyrazrabotchik/kord-android-port` и сохранён прогресс.
+- [x] Оригинальный APK загружен в приватный release `base-apk` (`KORD_ORIGINAL.apk`, SHA-256 `0159fe2c...c3239`), чтобы GitHub Actions могли его скачивать.
+- [x] Добавлены `tools/patch_decoded.py` и workflow `.github/workflows/build.yml` (apktool decode → патч манифеста и `boot.config` → rebuild → zipalign/apksigner → artifact `kord-flat-apk`; отдельный job `emulator` для smoke-теста на x86_64 Android 11 emulator).
 
 ## Текущая блокировка / ключевая проблема
 
