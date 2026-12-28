@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Patch the original Kord APK in-place (as a new file) for flat Android launch.
+"""Patch the original Kord APK (as a new file) for flat Android launch.
 
 Usage:
-  python patch_apk_raw.py KORD_ORIGINAL.apk Kord-Flat-unsigned.apk [--keep-xr]
+  python patch_apk_raw.py KORD_ORIGINAL.apk Kord-Flat-unsigned.apk [--keep-xr] [--keep-xr-settings]
 
-Unlike apktool, this only replaces binary AndroidManifest.xml and boot.config,
-copying every other entry untouched. This avoids apktool/aapt2 failing on the
-game's mipmap resources. Sign the resulting APK with apksigner afterwards.
+Unlike apktool, this only replaces:
+  * binary AndroidManifest.xml (VR-only declarations removed)
+  * assets/bin/Data/boot.config (Unity XR pre-init keys removed)
+  * assets/bin/Data/globalgamemanagers.assets[.splitN] (XRGeneralSettings:
+    XR initialization disabled and OculusLoader removed from the loader list)
+
+and copies every other entry untouched. Sign the resulting APK with apksigner.
 """
 import os
+import struct
 import sys
 import zipfile
 
@@ -31,12 +36,64 @@ def patch_boot_config(data: bytes, keep_xr: bool):
     return new_text.encode("utf-8"), dropped
 
 
+def patch_xr_settings(merged: bytes) -> bytes:
+    """Disable XR init in XRGeneralSettings + remove OculusLoader from XRManagerSettings.
+
+    Both objects live in globalgamemanagers.assets and are serialized as:
+      [MonoBehaviour header 0x1c][string name][payload]
+    XRGeneralSettings("Android Settings") payload:
+      +0x00 PPtr m_LoaderManagerInstance (fileID int32, pathID int64)
+      +0x0c bool m_InitOnStartup (+padding)
+    XRManagerSettings("Android Providers") payload:
+      +0x00..0x0b three bool/flags.
+      +0x0c uint count of m_Loaders, followed by PPtr entries
+    """
+    out = bytearray(merged)
+    changed = 0
+
+    name = b"Android Settings"
+    idx = out.find(name)
+    if idx < 0:
+        raise SystemExit("ERROR: XRGeneralSettings object ('Android Settings') not found")
+    start = idx - 0x20
+    if out[start + 0x1c:start + 0x20] != struct.pack("<i", len(name)):
+        raise SystemExit("ERROR: unexpected XRGeneralSettings layout (name length mismatch)")
+    payload = start + 0x20 + len(name)  # 0x34 for 16-byte name (aligned to 4)
+    print(f"  XRGeneralSettings object at {start:#x}, payload {payload:#x}: "
+          f"m_InitOnStartup={out[payload + 0x0c]}, loaderManager={struct.unpack_from('<q', out, payload + 4)[0]}")
+    # Clear m_LoaderManagerInstance (fileID+pathID = 12 bytes) and m_InitOnStartup (4 bytes incl. padding)
+    out[payload:payload + 0x10] = b"\x00" * 0x10
+    changed += 1
+
+    name = b"Android Providers"
+    idx = out.find(name)
+    if idx < 0:
+        raise SystemExit("ERROR: XRManagerSettings object ('Android Providers') not found")
+    start = idx - 0x20
+    if out[start + 0x1c:start + 0x20] != struct.pack("<i", len(name)):
+        raise SystemExit("ERROR: unexpected XRManagerSettings layout (name length mismatch)")
+    # 17-byte name => payload starts at 0x20 + align4(17) = 0x34
+    payload = start + 0x20 + ((len(name) + 3) & ~3)
+    count = struct.unpack_from("<I", out, payload + 0x0c)[0]
+    print(f"  XRManagerSettings object at {start:#x}, payload {payload:#x}: m_Loaders.count={count}")
+    if count > 64:
+        raise SystemExit("ERROR: implausible XRManagerSettings.m_Loaders count")
+    # Zero the loader count and up to 8 PPtr entries (12 bytes each) to be safe.
+    end = payload + 0x0c + 4 + 12 * max(count, 1)
+    out[payload + 0x0c:end] = b"\x00" * (end - (payload + 0x0c))
+    changed += 1
+    if changed != 2:
+        raise SystemExit("ERROR: XR settings patch incomplete")
+    return bytes(out)
+
+
 def main() -> None:
     if len(sys.argv) < 3:
         print(__doc__)
         raise SystemExit(2)
     src, dst = sys.argv[1], sys.argv[2]
     keep_xr = "--keep-xr" in sys.argv
+    keep_xr_settings = "--keep-xr-settings" in sys.argv
     if os.path.abspath(src) == os.path.abspath(dst):
         raise SystemExit("source and destination must differ")
 
@@ -48,6 +105,34 @@ def main() -> None:
         new_boot, dropped = patch_boot_config(boot, keep_xr)
         print("boot.config dropped:", dropped)
         print("new boot.config:\n" + new_boot.decode("utf-8"))
+
+        # Locate XR settings asset (single file or *.splitN parts)
+        names = {i.filename for i in zin.infolist()}
+        base = "assets/bin/Data/globalgamemanagers.assets"
+        part_names = []
+        if base in names:
+            part_names = [base]
+        else:
+            n = 0
+            while f"{base}.split{n}" in names:
+                part_names.append(f"{base}.split{n}")
+                n += 1
+        if not part_names:
+            raise SystemExit("ERROR: globalgamemanagers.assets not found in APK")
+        merged = b"".join(zin.read(p) for p in part_names)
+        if not keep_xr_settings:
+            print(f"patching XR settings in {part_names} ({len(merged)} bytes merged)")
+            new_merged = patch_xr_settings(merged)
+            if len(new_merged) != len(merged):
+                raise SystemExit("ERROR: XR settings patch changed asset size")
+            replacement = {}
+            pos = 0
+            for p, orig in zip(part_names, [zin.read(x) for x in part_names]):
+                replacement[p] = new_merged[pos:pos + len(orig)]
+                pos += len(orig)
+        else:
+            print("--keep-xr-settings: XR settings left unchanged")
+            replacement = {}
 
         with zipfile.ZipFile(dst, "w") as zout:
             for info in zin.infolist():
@@ -63,8 +148,10 @@ def main() -> None:
                 elif name == boot_name:
                     zout.writestr(new_info, new_boot)
                     print("replaced", name)
+                elif name in replacement:
+                    zout.writestr(new_info, replacement[name])
+                    print("replaced", name)
                 else:
-                    # stream-copy every other entry
                     with zin.open(info, "r") as r, zout.open(new_info, "w") as w:
                         while True:
                             buf = r.read(1024 * 1024)
