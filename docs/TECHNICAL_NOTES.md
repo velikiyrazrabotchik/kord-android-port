@@ -4,7 +4,7 @@
 
 | Объект | Размер | SHA-256 |
 |---|---:|---|
-| Исходный APK | 221 910 216 | (см. `tools/hash_apk.ps1`; не пересчитан на момент записи) |
+| Исходный APK | 221 910 216 | `0159fe2c6e6366ad32ab365fb48c418746c1b3683bb888d4280c02e3dffc3239` (GitHub release asset `base-apk/KORD_ORIGINAL.apk`, id 958687380) |
 | `classes.dex` и `classes.dex.bak` (идентичны) | 134 224 | `59890fbc04f0d73692272ef5b3711f8f6a8ad1d0f18c2b2424c33ed1f99f74a5` |
 | `lib/arm64-v8a/libopenxr_loader.so` | 431 224 | `4c8e221610dc4f8499ca6588d0d33f95d64a2edf8d6f17a5ac21fbd1fb58745d` |
 | `lib/arm64-v8a/libOculusXRPlugin.so` | 2 749 432 | `28f370e0babe50eb344a52a9842b60f457524d711a350b8e2e51674e60b0c8ba` |
