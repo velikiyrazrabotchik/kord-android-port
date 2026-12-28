@@ -9,7 +9,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 
 #define LOG_TAG "KordFlat"
@@ -28,6 +27,7 @@ constexpr uintptr_t RVA_RealtimeAvatar_mi            = 0x1497e10; // Svyaz.Realt
 constexpr uintptr_t RVA_Realtime_TypeInfo            = 0x3139af8; // Svyaz.Realtime Il2CppClass*
 constexpr uintptr_t RVA_Realtime_Connect             = 0x1483f80; // Svyaz.Realtime::kr()
 constexpr uintptr_t RVA_Realtime_Disconnect          = 0x14856cc; // Svyaz.Realtime::kyh()
+constexpr uintptr_t RVA_Voice_TypeInfo               = 0x313c300; // Voice controller (.be) Il2CppClass*
 
 // UnityEngine.XR.InputDevices cached icall function pointers in .bss
 constexpr uintptr_t RVA_XR_GetDeviceAtXRNode_icall   = 0x32a1810;
@@ -36,7 +36,7 @@ constexpr uintptr_t RVA_XR_TryGetFeature_float_icall = 0x32a1838;
 constexpr uintptr_t RVA_XR_TryGetFeature_vec2_icall  = 0x32a1840;
 constexpr uintptr_t RVA_XR_IsDeviceValid_icall       = 0x32a1848;
 
-// UnityEngine managed methods (AAPCS64 HFA ABI verified from disassembly)
+// UnityEngine managed methods (AAPCS64 HFA ABI)
 constexpr uintptr_t RVA_Object_op_Implicit           = 0x2cf3008;
 constexpr uintptr_t RVA_Component_get_transform      = 0x2ced1f8;
 constexpr uintptr_t RVA_Transform_get_position       = 0x2cf8db0;
@@ -53,7 +53,7 @@ constexpr uintptr_t RVA_Rigidbody_get_isKinematic    = 0x2d286dc;
 constexpr uintptr_t RVA_Time_get_deltaTime           = 0x2cf53e8;
 constexpr uintptr_t RVA_Physics_Raycast              = 0x2d24ca4;
 
-// GorillaLocomotion.Player (obfuscated class .gc) field offsets
+// GorillaLocomotion.Player (.gc) field offsets
 constexpr uintptr_t OFF_Player_headCollider          = 0x20;
 constexpr uintptr_t OFF_Player_bodyCollider          = 0x28;
 constexpr uintptr_t OFF_Player_rightHandTransform    = 0x40;
@@ -75,6 +75,11 @@ constexpr uintptr_t OFF_LocalPlayer_head             = 0x18;
 constexpr uintptr_t OFF_LocalPlayer_leftHand         = 0x20;
 constexpr uintptr_t OFF_LocalPlayer_rightHand        = 0x28;
 
+// Voice controller (.be) offsets
+constexpr uintptr_t OFF_Voice_StaticMine             = 0x10;
+constexpr uintptr_t OFF_Voice_Volume                 = 0x44;
+constexpr uintptr_t OFF_Voice_Muted                  = 0x49;
+
 // Button bitmask shared with KordHudView / KordBridge
 constexpr int32_t BTN_JUMP    = 1 << 0;
 constexpr int32_t BTN_SPRINT  = 1 << 1;
@@ -83,27 +88,25 @@ constexpr int32_t BTN_RHAND   = 1 << 3;
 constexpr int32_t BTN_MENU    = 1 << 4;
 constexpr int32_t BTN_TRIGGER = 1 << 5;
 
-// Server-safe Secret Menu self-avatar FX bitmask:
-// All effects stay strictly within normal VR physical reach (<= 0.90m arms, <= 0.22m head Y)
-// and never modify gravity/flight physics so they will not trip server anti-cheat.
-constexpr int32_t FX_HEAD_180      = 1 << 0;  // Owl head facing backward 180 deg
-constexpr int32_t FX_HEAD_UPSIDE   = 1 << 1;  // Upside-down head (roll 180)
-constexpr int32_t FX_HEAD_SPIN     = 1 << 2;  // Exorcist 360 spinning head
-constexpr int32_t FX_NECK_BREAK    = 1 << 3;  // Broken neck 95 deg tilt + twitch
-constexpr int32_t FX_BOBBLEHEAD    = 1 << 4;  // Rhythmic bobblehead nod & sway
-constexpr int32_t FX_TWISTED_ARMS  = 1 << 5;  // Swapped & inverted pretzel arms behind back
-constexpr int32_t FX_HELICOPTER    = 1 << 6;  // Helicopter propeller spinning arms (safe 0.85m radius)
-constexpr int32_t FX_TPOSE         = 1 << 7;  // Classic meme T-Pose (safe 0.88m reach)
-constexpr int32_t FX_NARUTO_RUN    = 1 << 8;  // Naruto run arms swept back
-constexpr int32_t FX_WAVE          = 1 << 9;  // Friendly double-hand wave overhead
-constexpr int32_t FX_CLAP          = 1 << 10; // Rhythmic clapping in front
-constexpr int32_t FX_FLAIL         = 1 << 11; // Panic flailing arms + head shake
-constexpr int32_t FX_DANCE         = 1 << 12; // Rhythmic bob / squat dance (safe +-0.16m)
-constexpr int32_t FX_SPIN_BODY     = 1 << 13; // Whole avatar spinning like a top
-constexpr int32_t FX_GLITCH        = 1 << 14; // Safe-radius high-freq jitter shake
-constexpr int32_t FX_SELFIE_CAM    = 1 << 15; // Local-only front mirror camera
-constexpr int32_t FX_THIRD_PERSON  = 1 << 16; // Local-only 3rd person camera
-constexpr int32_t FX_INVERT_CAM    = 1 << 17; // Local-only upside-down camera
+// Emotes & camera FX bitmask (all avatar poses clamped within standard VR reach)
+constexpr int32_t FX_HEAD_180      = 1 << 0;
+constexpr int32_t FX_HEAD_UPSIDE   = 1 << 1;
+constexpr int32_t FX_HEAD_SPIN     = 1 << 2;
+constexpr int32_t FX_NECK_BREAK    = 1 << 3;
+constexpr int32_t FX_BOBBLEHEAD    = 1 << 4;
+constexpr int32_t FX_TWISTED_ARMS  = 1 << 5;
+constexpr int32_t FX_HELICOPTER    = 1 << 6;
+constexpr int32_t FX_TPOSE         = 1 << 7;
+constexpr int32_t FX_NARUTO_RUN    = 1 << 8;
+constexpr int32_t FX_WAVE          = 1 << 9;
+constexpr int32_t FX_CLAP          = 1 << 10;
+constexpr int32_t FX_FLAIL         = 1 << 11;
+constexpr int32_t FX_DANCE         = 1 << 12;
+constexpr int32_t FX_SPIN_BODY     = 1 << 13;
+constexpr int32_t FX_GLITCH        = 1 << 14;
+constexpr int32_t FX_SELFIE_CAM    = 1 << 15;
+constexpr int32_t FX_THIRD_PERSON  = 1 << 16;
+constexpr int32_t FX_INVERT_CAM    = 1 << 17;
 
 constexpr uint64_t kFakeDeviceMagicMask = 0xFFFFFFFF00000000ULL;
 constexpr uint64_t kFakeDeviceMagic     = 0x4B4F524400000000ULL; // "KORD"
@@ -121,7 +124,6 @@ struct Il2CppString {
     uint16_t chars[1];
 };
 
-// Function pointer typedefs
 using Fn_Player_cia             = void (*)(void* self);
 using Fn_Void_Self              = void (*)(void* self);
 using Fn_Object_op_Implicit     = uint8_t (*)(void* obj, void* methodInfo);
@@ -150,6 +152,7 @@ std::atomic<float> g_moveX{0.0f};
 std::atomic<float> g_moveY{0.0f};
 std::atomic<int32_t> g_buttons{0};
 std::atomic<int32_t> g_fxMask{0};
+std::atomic<bool> g_micMuted{true}; // Push-to-Talk default: muted until TALK is held
 std::atomic<int32_t> g_accumYawMdeg{0};
 std::atomic<int32_t> g_accumPitchMdeg{0};
 std::atomic<bool> g_resetCamReq{false};
@@ -170,16 +173,11 @@ bool g_prevJumpDown = false;
 uint64_t g_frameCount = 0;
 bool g_xrIcallsHooked = false;
 uint32_t g_rngState = 0x1337C0DEu;
+void* g_lastVoiceMine = nullptr;
 
 bool g_hasTruePose = false;
 Vec3 g_trueHeadPos = {0, 0, 0};
 Quat g_trueHeadRot = {0, 0, 0, 1};
-
-// Debug snapshot
-std::atomic<float> g_dbgPosX{0.0f};
-std::atomic<float> g_dbgPosY{0.0f};
-std::atomic<float> g_dbgPosZ{0.0f};
-std::atomic<bool> g_dbgGrounded{false};
 
 template <typename T>
 inline T resolveFn(uintptr_t base, uintptr_t rva) {
@@ -350,28 +348,44 @@ static void installXrIcallHooks(uintptr_t base) {
     *reinterpret_cast<void**>(base + RVA_XR_TryGetFeature_vec2_icall)  = reinterpret_cast<void*>(&Hook_XR_TryGetFeatureValue_vec2);
     if (!g_xrIcallsHooked) {
         g_xrIcallsHooked = true;
-        LOGI("Virtual XR InputDevice icall hooks installed");
+        LOGI("XR input emulation active");
     }
 }
 
-// Clean standard reconnect via Svyaz.Realtime.Instance (respects all server checks/bans)
-static void triggerCleanReconnect(uintptr_t base, Fn_Object_op_Implicit fnObjValid) {
-    void* rtClass = *reinterpret_cast<void**>(base + RVA_Realtime_TypeInfo);
-    if (!rtClass) {
-        LOGW("Reconnect: Svyaz.Realtime TypeInfo not initialized yet");
-        return;
+// Push-to-Talk mute controller via local voice component (.be::Mine)
+static void applyMicMute(uintptr_t base, Fn_Object_op_Implicit fnObjValid, bool muted) {
+    void* voiceClass = *reinterpret_cast<void**>(base + RVA_Voice_TypeInfo);
+    if (!voiceClass) return;
+    void* staticFields = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(voiceClass) + 0xb8);
+    if (!staticFields) return;
+    void* mine = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(staticFields) + OFF_Voice_StaticMine);
+    if (!mine || !fnObjValid(mine, nullptr)) return;
+
+    uint8_t want = muted ? 1 : 0;
+    auto* mutedPtr = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(mine) + OFF_Voice_Muted);
+    if (mine != g_lastVoiceMine || *mutedPtr != want) {
+        g_lastVoiceMine = mine;
+        *mutedPtr = want;
+        LOGI("Voice mic: %s", muted ? "MUTED" : "LIVE");
     }
+    if (muted) {
+        *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(mine) + OFF_Voice_Volume) = 0.0f;
+    }
+}
+
+// Clean room reconnect via Svyaz.Realtime.Instance
+static void triggerReconnect(uintptr_t base, Fn_Object_op_Implicit fnObjValid) {
+    void* rtClass = *reinterpret_cast<void**>(base + RVA_Realtime_TypeInfo);
+    if (!rtClass) return;
     void* staticFields = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(rtClass) + 0xb8);
     if (!staticFields) return;
     void* rt = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(staticFields) + 0x18);
-    if (!rt || !fnObjValid(rt, nullptr)) {
-        LOGW("Reconnect: Svyaz.Realtime instance is null");
-        return;
-    }
+    if (!rt || !fnObjValid(rt, nullptr)) return;
+
     auto fnDisconnect = resolveFn<Fn_Void_Self>(base, RVA_Realtime_Disconnect);
     auto fnConnect    = resolveFn<Fn_Void_Self>(base, RVA_Realtime_Connect);
     uint8_t connected = *reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(rt) + 0xa0);
-    LOGI("Reconnect requested (was connected=%d)", connected ? 1 : 0);
+    LOGI("Rejoin triggered (connected=%d)", connected ? 1 : 0);
     if (connected) {
         fnDisconnect(rt);
     }
@@ -448,7 +462,6 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
         Vec3 right = { cy, 0.0f, -sy };
         Quat flatFacing = qAxisAngle(0.0f, 1.0f, 0.0f, yRad / kDeg2Rad);
 
-        // Gentle rhythmic dance within safe +-0.15m head offset
         if (fx & FX_DANCE) {
             float bob  = sinf(t * 9.0f);
             float side = cosf(t * 4.5f);
@@ -459,7 +472,6 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
             hRot = qMul(hRot, qAxisAngle(0.0f, 0.0f, 1.0f, side * 26.0f));
         }
 
-        // Arm / IK poses (strictly within safe <= 0.90m VR reach!)
         if (fx & FX_TPOSE) {
             lPos = vAdd(hPos, vAdd(vScale(right, -0.88f), Vec3{0, -0.05f, 0}));
             rPos = vAdd(hPos, vAdd(vScale(right,  0.88f), Vec3{0, -0.05f, 0}));
@@ -503,7 +515,6 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
         }
 
         if (fx & FX_TWISTED_ARMS) {
-            // Swap left & right hands behind back within safe 0.65m radius + invert wrists
             Vec3 newL = vAdd(hPos, vAdd(vScale(right,  0.42f), vAdd(vScale(fwd, -0.38f), Vec3{0,  0.10f, 0})));
             Vec3 newR = vAdd(hPos, vAdd(vScale(right, -0.42f), vAdd(vScale(fwd, -0.38f), Vec3{0, -0.10f, 0})));
             lPos = newL;
@@ -512,7 +523,6 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
             rRot = qMul(lRot, quatFromEuler(180.0f, 180.0f, 180.0f));
         }
 
-        // Pure head-rotation effects (zero position drift!)
         if (fx & FX_HEAD_180) {
             hRot = qMul(hRot, qAxisAngle(0.0f, 1.0f, 0.0f, 180.0f));
         }
@@ -532,7 +542,6 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
             hRot = qMul(hRot, quatFromEuler(nod, 0.0f, roll));
         }
 
-        // Safe-radius glitch jitter (strong visual rotation chaos, tiny +-0.08m pos jitter)
         if (fx & FX_GLITCH) {
             hPos.x += randSigned() * 0.05f;
             hPos.y += randSigned() * 0.05f;
@@ -548,7 +557,7 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
             rRot = qMul(rRot, quatFromEuler(randSigned() * 140.0f, randSigned() * 140.0f, randSigned() * 140.0f));
         }
 
-        // Final hard safety clamp: keep head within 0.25m of true head and hands within 1.05m
+        // Keep avatar transforms within standard VR reach bounds
         hPos = clampDistFrom(baseHeadPos, hPos, 0.25f);
         lPos = clampDistFrom(hPos, lPos, 1.05f);
         rPos = clampDistFrom(hPos, rPos, 1.05f);
@@ -586,9 +595,10 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
     auto fnDeltaTime      = resolveFn<Fn_Time_get_deltaTime>(base, RVA_Time_get_deltaTime);
     auto fnRaycast        = resolveFn<Fn_Physics_Raycast>(base, RVA_Physics_Raycast);
 
-    // Handle manual clean reconnect request on UnityMain thread
+    applyMicMute(base, fnObjValid, g_micMuted.load(std::memory_order_relaxed));
+
     if (g_reconnectReq.exchange(false, std::memory_order_acq_rel)) {
-        triggerCleanReconnect(base, fnObjValid);
+        triggerReconnect(base, fnObjValid);
     }
 
     uintptr_t pAddr = reinterpret_cast<uintptr_t>(player);
@@ -608,6 +618,7 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
     if (g_frameCount == 0) {
         dYawM = 0;
         dPitchM = 0;
+        LOGI("Flat mode active");
     }
     ++g_frameCount;
 
@@ -701,7 +712,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         g_hasTruePose = true;
     }
 
-    // Standard physics movement & jumping (strictly within normal Quest GorillaLocomotion limits!)
     if (!disableMove && rb && fnObjValid(rb, nullptr) && !fnIsKinematic(rb, nullptr)) {
         Vec3 vel = fnGetVel(rb, nullptr);
 
@@ -709,10 +719,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         bool wallAhead = false;
         if (g_hasTruePose) {
             Vec3 headPos = g_trueHeadPos;
-            g_dbgPosX.store(headPos.x, std::memory_order_relaxed);
-            g_dbgPosY.store(headPos.y, std::memory_order_relaxed);
-            g_dbgPosZ.store(headPos.z, std::memory_order_relaxed);
-
             int32_t mask = (locoLayers != 0) ? locoLayers : -1;
             grounded = fnRaycast(headPos, { 0.0f, -1.0f, 0.0f }, 0.76f, mask, nullptr) != 0;
             if (!grounded && mask != -1) {
@@ -726,7 +732,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         } else {
             g_stillYFrames = 0;
         }
-        g_dbgGrounded.store(grounded, std::memory_order_relaxed);
 
         if (grounded) {
             g_coyoteTimer = 0.16f;
@@ -769,7 +774,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         fnSetVel(rb, vel, nullptr);
     }
 
-    // Local-only camera modes AFTER physics & true-pose capture
     if (headTr && fnObjValid(headTr, nullptr)) {
         float roll = (fx & FX_INVERT_CAM) ? 180.0f : 0.0f;
         if (fx & FX_SELFIE_CAM) {
@@ -791,13 +795,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         } else if (roll != 0.0f) {
             fnSetLocalRot(headTr, quatFromEuler(g_pitchDeg, g_yawDeg, roll), nullptr);
         }
-    }
-
-    if (g_frameCount == 1 || (g_frameCount % 300) == 0) {
-        LOGI("Flat tick #%llu pos=(%.2f,%.2f,%.2f) yaw=%.1f pitch=%.1f grounded=%d btns=0x%x fx=0x%x",
-             static_cast<unsigned long long>(g_frameCount),
-             g_dbgPosX.load(), g_dbgPosY.load(), g_dbgPosZ.load(),
-             g_yawDeg, g_pitchDeg, g_dbgGrounded.load() ? 1 : 0, btns, fx);
     }
 }
 
@@ -848,22 +845,17 @@ static uintptr_t findIl2CppBase() {
 }
 
 static void* hookWatcherThread(void*) {
-    LOGI("Watcher thread started, waiting for libil2cpp.so...");
     for (int attempt = 0; attempt < 600; ++attempt) {
         uintptr_t base = findIl2CppBase();
         if (base != 0) {
             void* metaPtr = *reinterpret_cast<void* volatile*>(base + RVA_s_GlobalMetadata);
             if (metaPtr != nullptr) {
-                LOGI("Found libil2cpp.so at %p (s_GlobalMetadata=%p)",
-                     reinterpret_cast<void*>(base), metaPtr);
                 g_il2cppBase.store(base, std::memory_order_release);
 
                 uint32_t playerInsn = *reinterpret_cast<uint32_t*>(base + RVA_Player_Update);
                 uint32_t avatarInsn = *reinterpret_cast<uint32_t*>(base + RVA_RealtimeAvatar_mi);
-                LOGI("Prologues: Player::Update=0x%08x (exp 0x3943ec08), Avatar::mi=0x%08x (exp 0xfc1c0fea)",
-                     playerInsn, avatarInsn);
                 if (playerInsn != 0x3943ec08u) {
-                    LOGE("Unexpected libil2cpp.so binary! Aborting code hooks.");
+                    LOGE("Unsupported libil2cpp.so version (0x%08x)", playerInsn);
                     return nullptr;
                 }
 
@@ -878,7 +870,7 @@ static void* hookWatcherThread(void*) {
                 installXrIcallHooks(base);
 
                 g_hooksInstalled.store(okTpd && okPlayer, std::memory_order_release);
-                LOGI("Hooks installed: TrackedPoseDriver=%d Player::Update=%d Avatar::mi=%d",
+                LOGI("Hooks ready (tpd=%d player=%d avatar=%d)",
                      okTpd ? 1 : 0, okPlayer ? 1 : 0, okAvatar ? 1 : 0);
                 return nullptr;
             }
@@ -894,7 +886,6 @@ static void* hookWatcherThread(void*) {
 extern "C" {
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/, void* /*reserved*/) {
-    LOGI("libkordflat.so JNI_OnLoad");
     return JNI_VERSION_1_6;
 }
 
@@ -928,6 +919,10 @@ JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeSetFxMask(JNIEnv*
     g_fxMask.store(mask, std::memory_order_relaxed);
 }
 
+JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeSetMicMuted(JNIEnv* /*env*/, jclass /*cls*/, jboolean muted) {
+    g_micMuted.store(muted != JNI_FALSE, std::memory_order_relaxed);
+}
+
 JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeResetCamera(JNIEnv* /*env*/, jclass /*cls*/) {
     g_resetCamReq.store(true, std::memory_order_release);
 }
@@ -935,17 +930,6 @@ JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeResetCamera(JNIEn
 JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeReconnect(JNIEnv* /*env*/, jclass /*cls*/) {
     g_fxMask.store(0, std::memory_order_relaxed);
     g_reconnectReq.store(true, std::memory_order_release);
-}
-
-JNIEXPORT jstring JNICALL Java_com_pangames_kord_KordBridge_nativeGetDebugStatus(JNIEnv* env, jclass /*cls*/) {
-    char buf[160];
-    std::snprintf(buf, sizeof(buf), "hook=%d f=%llu pos=(%.1f,%.1f,%.1f) g=%d fx=0x%x",
-                  g_hooksInstalled.load() ? 1 : 0,
-                  static_cast<unsigned long long>(g_frameCount),
-                  g_dbgPosX.load(), g_dbgPosY.load(), g_dbgPosZ.load(),
-                  g_dbgGrounded.load() ? 1 : 0,
-                  g_fxMask.load());
-    return env->NewStringUTF(buf);
 }
 
 }  // extern "C"

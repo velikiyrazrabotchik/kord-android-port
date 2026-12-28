@@ -4,7 +4,7 @@ mkdir -p out
 
 adb shell getprop ro.product.cpu.abilist | tee out/abilist.txt
 adb shell getprop ro.dalvik.vm.native.bridge | tee -a out/abilist.txt
-adb install -r apk/Kord-Flat-debug.apk 2>&1 | tee out/install.txt
+adb install -r apk/Kord-Android-v0.5.5-flat.apk 2>&1 | tee out/install.txt
 adb shell pm grant com.pangames.kord android.permission.RECORD_AUDIO 2>&1 || true
 adb shell pm list packages | grep -i kord | tee -a out/install.txt
 

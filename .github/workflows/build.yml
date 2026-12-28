@@ -117,16 +117,16 @@ jobs:
           echo "build-tools: $BT"
           "$BT/zipalign" -f -p 4 Kord-Flat-unsigned.apk aligned.apk
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias kord -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kord Flat Port,O=Android,C=US"
-          "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out Kord-Flat-debug.apk aligned.apk
-          "$BT/apksigner" verify --verbose --print-certs Kord-Flat-debug.apk
+          "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out Kord-Android-v0.5.5-flat.apk aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs Kord-Android-v0.5.5-flat.apk
           echo "--- patched manifest (badging) ---"
-          "$BT/aapt2" dump badging Kord-Flat-debug.apk | head -40 || true
+          "$BT/aapt2" dump badging Kord-Android-v0.5.5-flat.apk | head -40 || true
           echo "--- manifest xmltree (activity & vr markers) ---"
-          "$BT/aapt2" dump xmltree Kord-Flat-debug.apk --file AndroidManifest.xml | grep -iE "KordFlat|UnityPlayer|headtracking|oculus|samsung|vr" || true
+          "$BT/aapt2" dump xmltree Kord-Android-v0.5.5-flat.apk --file AndroidManifest.xml | grep -iE "KordFlat|UnityPlayer|headtracking|oculus|samsung|vr" || true
           echo "--- overlay files in apk ---"
-          unzip -l Kord-Flat-debug.apk | grep -E "classes2\.dex|libkordflat\.so"
-          sha256sum Kord-Flat-debug.apk | tee sha256.txt
-          ls -lh Kord-Flat-debug.apk
+          unzip -l Kord-Android-v0.5.5-flat.apk | grep -E "classes2\.dex|libkordflat\.so"
+          sha256sum Kord-Android-v0.5.5-flat.apk | tee sha256.txt
+          ls -lh Kord-Android-v0.5.5-flat.apk
           cp debug.keystore Kord-debug.keystore
 
       - name: Upload APK artifact
@@ -134,7 +134,7 @@ jobs:
         with:
           name: kord-flat-apk
           path: |
-            Kord-Flat-debug.apk
+            Kord-Android-v0.5.5-flat.apk
             Kord-debug.keystore
             sha256.txt
           if-no-files-found: error

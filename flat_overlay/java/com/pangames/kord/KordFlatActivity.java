@@ -7,14 +7,15 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 
 import com.unity3d.player.UnityPlayerActivity;
 
 /**
- * Drop-in replacement main Activity for Kord flat-screen Android mode.
- * Launches the original UnityPlayerActivity, loads libkordflat.so, requests
- * microphone permission for multiplayer voice chat, and adds the touch HUD.
+ * Main Activity for Kord Android flat-screen port.
+ * Initializes the native bridge, requests microphone permission for voice chat,
+ * enables fullscreen edge-to-edge display, and attaches the multi-touch HUD.
  */
 public class KordFlatActivity extends UnityPlayerActivity {
     private static final String TAG = "KordFlat";
@@ -27,17 +28,24 @@ public class KordFlatActivity extends UnityPlayerActivity {
         super.onCreate(savedInstanceState);
         Log.i(TAG, "KordFlatActivity.onCreate");
 
-        // Start native IL2CPP hook watcher
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                WindowManager.LayoutParams wlp = getWindow().getAttributes();
+                wlp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(wlp);
+            } catch (Throwable ignored) {
+            }
+        }
+
         KordBridge.init();
 
-        // Request microphone permission so Svyaz voice chat works on Android phones
         if (Build.VERSION.SDK_INT >= 23) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, REQ_RECORD_AUDIO);
             }
         }
 
-        // Add multi-touch HUD overlay above the Unity surface
         mHudView = new KordHudView(this);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -45,6 +53,14 @@ public class KordFlatActivity extends UnityPlayerActivity {
         );
         addContentView(mHudView, lp);
         applyImmersive();
+    }
+
+    @Override
+    protected void onPause() {
+        if (mHudView != null) {
+            mHudView.releaseTransientInputs();
+        }
+        super.onPause();
     }
 
     @Override

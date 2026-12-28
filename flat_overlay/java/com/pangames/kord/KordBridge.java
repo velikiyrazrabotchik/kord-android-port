@@ -2,10 +2,14 @@ package com.pangames.kord;
 
 import android.util.Log;
 
+/**
+ * JNI bridge between the Android flat-screen HUD and libkordflat.so.
+ */
 public final class KordBridge {
     private static final String TAG = "KordFlat";
     private static volatile boolean sLoaded = false;
 
+    // Action button bitmask
     public static final int BTN_JUMP    = 1 << 0;
     public static final int BTN_SPRINT  = 1 << 1;
     public static final int BTN_LHAND   = 1 << 2;
@@ -13,7 +17,7 @@ public final class KordBridge {
     public static final int BTN_MENU    = 1 << 4;
     public static final int BTN_TRIGGER = 1 << 5;
 
-    // Server-safe Secret Menu self-avatar FX flags (strictly within normal VR bounds)
+    // Emote & camera FX bitmask
     public static final int FX_HEAD_180     = 1 << 0;
     public static final int FX_HEAD_UPSIDE  = 1 << 1;
     public static final int FX_HEAD_SPIN    = 1 << 2;
@@ -67,6 +71,10 @@ public final class KordBridge {
         if (sLoaded) nativeSetFxMask(mask);
     }
 
+    public static void setMicMuted(boolean muted) {
+        if (sLoaded) nativeSetMicMuted(muted);
+    }
+
     public static void resetCamera() {
         if (sLoaded) nativeResetCamera();
     }
@@ -75,16 +83,12 @@ public final class KordBridge {
         if (sLoaded) nativeReconnect();
     }
 
-    public static String getDebugStatus() {
-        return sLoaded ? nativeGetDebugStatus() : "unloaded";
-    }
-
     private static native void nativeInit();
     private static native void nativeSetMove(float x, float y);
     private static native void nativeAddLook(float dYaw, float dPitch);
     private static native void nativeSetButtons(int mask);
     private static native void nativeSetFxMask(int mask);
+    private static native void nativeSetMicMuted(boolean muted);
     private static native void nativeResetCamera();
     private static native void nativeReconnect();
-    private static native String nativeGetDebugStatus();
 }

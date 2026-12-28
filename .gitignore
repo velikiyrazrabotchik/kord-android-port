@@ -1,8 +1,12 @@
-# Large / generated files — keep binaries out of git history where possible
+# Local working directory and generated artifacts
 work/
+.venv/
 *.apk
 *.so
-!fake_openxr/build/.gitkeep
+*.dex
+*.keystore
+*.jks
+*.idsig
+*.zip
 __pycache__/
 *.pyc
-.venv/
