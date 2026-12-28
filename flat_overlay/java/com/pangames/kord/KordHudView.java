@@ -8,16 +8,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Ergonomic multi-touch flat-screen HUD overlay for Kord.
- *
- * Controls:
- *  - Bottom-left area: floating/anchored virtual joystick (walk/strafe)
- *  - Right half empty space: touch drag to look around (yaw + pitch)
- *  - JUMP: jump / tap facing wall to Gorilla-climb
- *  - R-GRAB / L-GRAB: reach virtual hand to center crosshair + Grip + Trigger
- *  - RUN: toggle sprint + higher jump
- *  - MENU: pulses LeftHand MenuButton (PlayerList / room menu)
- *  - HUD / SENS: toggle HUD visibility and cycle look sensitivity
+ * Multi-touch flat-screen HUD + Secret Self-FX Menu overlay for Kord.
  */
 public final class KordHudView extends View {
     private static final class CircleBtn {
@@ -41,6 +32,17 @@ public final class KordHudView extends View {
         }
     }
 
+    private static final class FxItem {
+        final String label;
+        final int bit;
+        final RectF rect = new RectF();
+
+        FxItem(String label, int bit) {
+            this.label = label;
+            this.bit = bit;
+        }
+    }
+
     private final float dp;
 
     private final Paint pBg = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,8 +50,14 @@ public final class KordHudView extends View {
     private final Paint pActive = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pKnob = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pSmallText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pTitleText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pCross = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pCrossOut = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pPanelBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pFxOn = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pFxOff = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pResetBg = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     // Joystick state
     private float joyBaseX, joyBaseY, joyRadius, joyKnobRadius;
@@ -72,10 +80,39 @@ public final class KordHudView extends View {
     private final CircleBtn btnMenu  = new CircleBtn("MENU",   KordBridge.BTN_MENU,   false);
     private final CircleBtn[] actionBtns = { btnJump, btnRGrab, btnLGrab, btnRun, btnMenu };
 
-    // Utility top-left pills
+    // Top-left utility pills
     private final RectF rectHudToggle = new RectF();
     private final RectF rectSens = new RectF();
+    private final RectF rectSecret = new RectF();
     private boolean hudVisible = true;
+
+    // Secret FX menu state
+    private boolean secretOpen = false;
+    private int fxMask = 0;
+    private final RectF rectPanel = new RectF();
+    private final RectF rectPanelClose = new RectF();
+    private final RectF rectPanelReset = new RectF();
+
+    private final FxItem[] fxItems = new FxItem[] {
+        new FxItem("Head 180",    KordBridge.FX_HEAD_180),
+        new FxItem("Head Flip",   KordBridge.FX_HEAD_UPSIDE),
+        new FxItem("Exorcist",    KordBridge.FX_HEAD_SPIN),
+        new FxItem("Neck Break",  KordBridge.FX_NECK_BREAK),
+        new FxItem("Long Arms",   KordBridge.FX_LONG_ARMS),
+        new FxItem("Twisted",     KordBridge.FX_TWISTED_ARMS),
+        new FxItem("Helicopter",  KordBridge.FX_HELICOPTER),
+        new FxItem("T-Pose",      KordBridge.FX_TPOSE),
+        new FxItem("Glitch",      KordBridge.FX_GLITCH),
+        new FxItem("Crawl",       KordBridge.FX_CRAWL),
+        new FxItem("Float Head",  KordBridge.FX_FLOAT_HEAD),
+        new FxItem("Panic Flail", KordBridge.FX_FLAIL),
+        new FxItem("Dance",       KordBridge.FX_DANCE),
+        new FxItem("Spin Body",   KordBridge.FX_SPIN_BODY),
+        new FxItem("Selfie Cam",  KordBridge.FX_SELFIE_CAM),
+        new FxItem("3rd Person",  KordBridge.FX_THIRD_PERSON),
+        new FxItem("Invert Cam",  KordBridge.FX_INVERT_CAM),
+        new FxItem("Moon Jump",   KordBridge.FX_MOON_JUMP),
+    };
 
     public KordHudView(Context context) {
         super(context);
@@ -99,12 +136,34 @@ public final class KordHudView extends View {
         pText.setTextSize(12.5f * dp);
         pText.setFakeBoldText(true);
 
+        pSmallText.setColor(0xFFFFFFFF);
+        pSmallText.setTextAlign(Paint.Align.CENTER);
+        pSmallText.setTextSize(11.0f * dp);
+        pSmallText.setFakeBoldText(true);
+
+        pTitleText.setColor(0xFFE0B3FF);
+        pTitleText.setTextAlign(Paint.Align.LEFT);
+        pTitleText.setTextSize(13.5f * dp);
+        pTitleText.setFakeBoldText(true);
+
         pCross.setStyle(Paint.Style.FILL);
         pCross.setColor(0xDDFFFFFF);
 
         pCrossOut.setStyle(Paint.Style.STROKE);
         pCrossOut.setStrokeWidth(1.5f * dp);
         pCrossOut.setColor(0xAA000000);
+
+        pPanelBg.setStyle(Paint.Style.FILL);
+        pPanelBg.setColor(0xCC12101C);
+
+        pFxOn.setStyle(Paint.Style.FILL);
+        pFxOn.setColor(0xCC9B30FF);
+
+        pFxOff.setStyle(Paint.Style.FILL);
+        pFxOff.setColor(0xAA232636);
+
+        pResetBg.setStyle(Paint.Style.FILL);
+        pResetBg.setColor(0xCCB82E3A);
 
         setClickable(true);
         setFocusable(false);
@@ -113,7 +172,7 @@ public final class KordHudView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        float margin = 24f * dp;
+        float margin = 22f * dp;
 
         // Left joystick
         joyRadius = Math.min(h * 0.19f, 74f * dp);
@@ -152,11 +211,44 @@ public final class KordHudView extends View {
         btnMenu.cx = w - margin - rSmall;
         btnMenu.cy = margin + rSmall;
 
-        // Top-left utility pills
+        // Top-left utility pills: [HUD] [S:2] [★ FX]
         float pillH = 28f * dp;
-        float pillW = 54f * dp;
+        float pillW = 50f * dp;
+        float gap = 8f * dp;
         rectHudToggle.set(margin, margin, margin + pillW, margin + pillH);
-        rectSens.set(margin + pillW + 10f * dp, margin, margin + pillW * 2f + 10f * dp, margin + pillH);
+        rectSens.set(rectHudToggle.right + gap, margin, rectHudToggle.right + gap + pillW, margin + pillH);
+        rectSecret.set(rectSens.right + gap, margin, rectSens.right + gap + 56f * dp, margin + pillH);
+
+        // Secret Menu compact 3-column panel (fits comfortably in center-top without hiding right look/buttons)
+        float panelW = Math.min(w * 0.56f, 390f * dp);
+        float panelH = Math.min(h - margin * 2f - pillH - 12f * dp, 300f * dp);
+        float pLeft = margin;
+        float pTop = margin + pillH + 10f * dp;
+        rectPanel.set(pLeft, pTop, pLeft + panelW, pTop + panelH);
+
+        float pad = 10f * dp;
+        float hdrH = 26f * dp;
+        rectPanelClose.set(rectPanel.right - pad - 28f * dp, rectPanel.top + 6f * dp,
+                           rectPanel.right - pad, rectPanel.top + 6f * dp + hdrH);
+        rectPanelReset.set(rectPanelClose.left - 8f * dp - 72f * dp, rectPanel.top + 6f * dp,
+                           rectPanelClose.left - 8f * dp, rectPanel.top + 6f * dp + hdrH);
+
+        int cols = 3;
+        int rows = (fxItems.length + cols - 1) / cols;
+        float gridTop = rectPanel.top + hdrH + 14f * dp;
+        float gridH = rectPanel.bottom - pad - gridTop;
+        float gridW = rectPanel.width() - pad * 2f;
+        float cellGap = 6f * dp;
+        float cellW = (gridW - cellGap * (cols - 1)) / cols;
+        float cellH = (gridH - cellGap * (rows - 1)) / rows;
+
+        for (int i = 0; i < fxItems.length; i++) {
+            int r = i / cols;
+            int c = i % cols;
+            float l = rectPanel.left + pad + c * (cellW + cellGap);
+            float t = gridTop + r * (cellH + cellGap);
+            fxItems[i].rect.set(l, t, l + cellW, t + cellH);
+        }
     }
 
     private void syncButtons() {
@@ -165,6 +257,18 @@ public final class KordHudView extends View {
             if (b.active) mask |= b.bit;
         }
         KordBridge.setButtons(mask);
+    }
+
+    private void toggleFx(int bit) {
+        if ((fxMask & bit) != 0) {
+            fxMask &= ~bit;
+        } else {
+            // Mutually exclusive camera perspective modes (Selfie vs 3rd Person)
+            if (bit == KordBridge.FX_SELFIE_CAM) fxMask &= ~KordBridge.FX_THIRD_PERSON;
+            if (bit == KordBridge.FX_THIRD_PERSON) fxMask &= ~KordBridge.FX_SELFIE_CAM;
+            fxMask |= bit;
+        }
+        KordBridge.setFxMask(fxMask);
     }
 
     @Override
@@ -178,9 +282,9 @@ public final class KordHudView extends View {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
-                // Top-left HUD toggle always works
                 if (rectHudToggle.contains(x, y)) {
                     hudVisible = !hudVisible;
+                    if (!hudVisible) secretOpen = false;
                     invalidate();
                     return true;
                 }
@@ -189,8 +293,36 @@ public final class KordHudView extends View {
                     invalidate();
                     return true;
                 }
+                if (hudVisible && rectSecret.contains(x, y)) {
+                    secretOpen = !secretOpen;
+                    invalidate();
+                    return true;
+                }
 
-                // Check action buttons
+                // Secret Menu panel taps
+                if (hudVisible && secretOpen && rectPanel.contains(x, y)) {
+                    if (rectPanelClose.contains(x, y)) {
+                        secretOpen = false;
+                        invalidate();
+                        return true;
+                    }
+                    if (rectPanelReset.contains(x, y)) {
+                        fxMask = 0;
+                        KordBridge.setFxMask(0);
+                        invalidate();
+                        return true;
+                    }
+                    for (FxItem item : fxItems) {
+                        if (item.rect.contains(x, y)) {
+                            toggleFx(item.bit);
+                            invalidate();
+                            return true;
+                        }
+                    }
+                    return true;
+                }
+
+                // Action buttons
                 if (hudVisible) {
                     for (CircleBtn b : actionBtns) {
                         if (b.hit(x, y)) {
@@ -207,8 +339,9 @@ public final class KordHudView extends View {
                     }
                 }
 
-                // Left 42% of screen -> virtual joystick (floating around touch point)
-                if (joyPointerId == -1 && x < getWidth() * 0.42f && y > getHeight() * 0.22f) {
+                // Left 42% of screen -> virtual joystick (when not blocked by open secret menu)
+                if (joyPointerId == -1 && x < getWidth() * 0.42f && y > getHeight() * 0.22f
+                        && !(secretOpen && rectPanel.contains(x, y))) {
                     joyPointerId = pid;
                     joyCurBaseX = Math.max(joyRadius + 8f * dp, Math.min(x, getWidth() * 0.38f));
                     joyCurBaseY = Math.max(getHeight() * 0.35f, Math.min(y, getHeight() - joyRadius - 8f * dp));
@@ -249,7 +382,7 @@ public final class KordHudView extends View {
                         joyKnobY = joyCurBaseY + dy;
 
                         float nx = dx / maxR;
-                        float ny = -dy / maxR; // screen up = forward (+Y)
+                        float ny = -dy / maxR;
                         float mag = (float) Math.hypot(nx, ny);
                         if (mag < 0.10f) {
                             KordBridge.setMove(0f, 0f);
@@ -263,7 +396,6 @@ public final class KordHudView extends View {
                         lookLastX = px;
                         lookLastY = py;
                         float sens = SENS_VALUES[sensLevel] / dp;
-                        // Drag right -> +yaw (turn right); drag down -> +pitch (look down in Unity LH coords)
                         KordBridge.addLook(dx * sens * 2.2f, dy * sens * 1.9f);
                     }
                 }
@@ -300,22 +432,23 @@ public final class KordHudView extends View {
         return true;
     }
 
-    private void drawPill(Canvas c, RectF r, String text, boolean active) {
-        c.drawRoundRect(r, 10f * dp, 10f * dp, active ? pActive : pBg);
-        c.drawRoundRect(r, 10f * dp, 10f * dp, pStroke);
-        float ty = r.centerY() - (pText.descent() + pText.ascent()) * 0.5f;
-        c.drawText(text, r.centerX(), ty, pText);
+    private void drawPill(Canvas c, RectF r, String text, Paint fill, Paint textPaint) {
+        c.drawRoundRect(r, 9f * dp, 9f * dp, fill);
+        c.drawRoundRect(r, 9f * dp, 9f * dp, pStroke);
+        float ty = r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f;
+        c.drawText(text, r.centerX(), ty, textPaint);
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
 
-        // Top-left HUD pill is always drawn subtly so user can always restore HUD
-        drawPill(canvas, rectHudToggle, hudVisible ? "HUD" : "SHOW", false);
+        drawPill(canvas, rectHudToggle, hudVisible ? "HUD" : "SHOW", pBg, pText);
         if (!hudVisible) return;
 
-        drawPill(canvas, rectSens, SENS_LABELS[sensLevel], false);
+        drawPill(canvas, rectSens, SENS_LABELS[sensLevel], pBg, pText);
+        drawPill(canvas, rectSecret, fxMask != 0 ? "★ FX*" : "★ FX",
+                (secretOpen || fxMask != 0) ? pFxOn : pBg, pText);
 
         // Center crosshair dot
         float cx = getWidth() * 0.5f;
@@ -323,10 +456,12 @@ public final class KordHudView extends View {
         canvas.drawCircle(cx, cy, 3.2f * dp, pCrossOut);
         canvas.drawCircle(cx, cy, 2.5f * dp, pCross);
 
-        // Left virtual joystick
-        canvas.drawCircle(joyCurBaseX, joyCurBaseY, joyRadius, pBg);
-        canvas.drawCircle(joyCurBaseX, joyCurBaseY, joyRadius, pStroke);
-        canvas.drawCircle(joyKnobX, joyKnobY, joyKnobRadius, pKnob);
+        // Left virtual joystick (hide behind secret drawer only if overlapping)
+        if (!secretOpen) {
+            canvas.drawCircle(joyCurBaseX, joyCurBaseY, joyRadius, pBg);
+            canvas.drawCircle(joyCurBaseX, joyCurBaseY, joyRadius, pStroke);
+            canvas.drawCircle(joyKnobX, joyKnobY, joyKnobRadius, pKnob);
+        }
 
         // Action buttons
         for (CircleBtn b : actionBtns) {
@@ -334,6 +469,22 @@ public final class KordHudView extends View {
             canvas.drawCircle(b.cx, b.cy, b.r, pStroke);
             float ty = b.cy - (pText.descent() + pText.ascent()) * 0.5f;
             canvas.drawText(b.label, b.cx, ty, pText);
+        }
+
+        // Secret FX Menu panel
+        if (secretOpen) {
+            canvas.drawRoundRect(rectPanel, 14f * dp, 14f * dp, pPanelBg);
+            canvas.drawRoundRect(rectPanel, 14f * dp, 14f * dp, pStroke);
+
+            float titleY = rectPanel.top + 23f * dp;
+            canvas.drawText("★ SECRET SELF-FX", rectPanel.left + 12f * dp, titleY, pTitleText);
+            drawPill(canvas, rectPanelReset, "RESET", pResetBg, pSmallText);
+            drawPill(canvas, rectPanelClose, "X", pBg, pSmallText);
+
+            for (FxItem item : fxItems) {
+                boolean on = (fxMask & item.bit) != 0;
+                drawPill(canvas, item.rect, item.label, on ? pFxOn : pFxOff, pSmallText);
+            }
         }
     }
 }
