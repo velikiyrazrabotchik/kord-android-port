@@ -1,0 +1,157 @@
+# Технические заметки по APK Kord
+
+## Хеши и размеры
+
+| Объект | Размер | SHA-256 |
+|---|---:|---|
+| Исходный APK | 221 910 216 | (см. `tools/hash_apk.ps1`; не пересчитан на момент записи) |
+| `classes.dex` и `classes.dex.bak` (идентичны) | 134 224 | `59890fbc04f0d73692272ef5b3711f8f6a8ad1d0f18c2b2424c33ed1f99f74a5` |
+| `lib/arm64-v8a/libopenxr_loader.so` | 431 224 | `4c8e221610dc4f8499ca6588d0d33f95d64a2edf8d6f17a5ac21fbd1fb58745d` |
+| `lib/arm64-v8a/libOculusXRPlugin.so` | 2 749 432 | `28f370e0babe50eb344a52a9842b60f457524d711a350b8e2e51674e60b0c8ba` |
+| `lib/arm64-v8a/libOVRPlugin.so` | 3 702 472 | `25c258d5b34ccb966d86a4e6dab60e61a456c1131319690a8f4e4ea637d49e70` |
+| `lib/arm64-v8a/libmain.so` | 6 728 | `99ff37255bf2a62d258dd1143ce8c8b6ce9781f5966e777e177bd4dde5a19eed` |
+| `lib/arm64-v8a/libil2cpp.so` | 53 018 240 | (посчитать) |
+| `assets/bin/Data/Managed/Metadata/global-metadata.dat` | 9 502 512 | (посчитать) |
+
+## Манифест (androguard)
+
+```
+package com.pangames.kord
+versionName 0.5.5, versionCode 6
+minSdk 29, targetSdk 34, compileSdk 34
+permissions: INTERNET, RECORD_AUDIO, MODIFY_AUDIO_SETTINGS
+uses-feature:
+  android.hardware.vulkan.version required=true
+  android.hardware.microphone required=false
+  android.hardware.touchscreen required=false
+  android.hardware.touchscreen.multitouch required=false
+  android.hardware.touchscreen.multitouch.distinct required=false
+  android.hardware.vr.headtracking required=true version=1   <-- блокер установки на телефон
+application: allowBackup=false, extractNativeLibs=true
+activity: com.unity3d.player.UnityPlayerActivity, exported=true, launchMode=2,
+          screenOrientation=0, hardwareAccelerated=false, resizeableActivity=false
+  intent-filter: MAIN + LAUNCHER + category com.oculus.intent.category.VR
+  meta-data:
+    unityplayer.UnityActivity=true
+    notch_support=true
+    com.oculus.vr.focusaware=true
+    com.samsung.android.vr.application.mode=vr_only
+    com.unity.xr.oculus.LowOverheadMode=false
+    com.unity.xr.oculus.LateLatching=false
+    com.unity.xr.oculus.LateLatchingDebug=false
+    com.oculus.supportedDevices=quest2|cambria|eureka
+```
+
+## `boot.config`
+
+```
+wait-for-native-debugger=0
+hdr-display-enabled=0
+gc-max-time-slice=3
+xrsdk-pre-init-library=OculusXRPlugin
+xr-usable-core-mask-enabled=1
+xr-vulkan-extension-fragment-density-map-enabled=1
+xr-low-latency-audio-enabled=1
+xr-require-backbuffer-textures=0
+xr-keyboard-overlay-enabled=1
+xr-pipeline-cache-enabled=1
+xr-skip-B10G11R11-special-casing=1
+xr-hide-memoryless-render-texture=1
+xr-skip-audio-buffer-size-check=1
+xr-meta-enabled=1
+androidStartInFullscreen=1
+androidRenderOutsideSafeArea=1
+build-guid=6bd4de8efcc74c3eba012899c574717e
+```
+
+## Unity build
+
+- Unity `2022.3.41f1`, IL2CPP, arm64-v8a, Vulkan (`m_GraphicsAPIs=[21]`).
+- `activeInputHandler=2`.
+- Scenes (`BuildSettings`):
+  0. `Assets/Scenes/main scene.unity`
+  1. `Assets/Scenes/FUcked scene.unity`
+  2. `Assets/Scenes/monument.unity`
+  3. `Assets/Scenes/kids party.unity`
+  4. `Assets/Scenes/lair.unity`
+  5. `Assets/Scenes/tiling.unity`
+  6. `Assets/Scenes/book.unity`
+  7. `Assets/Scenes/courtyard.unity`
+  8. `Assets/Scenes/household.unity`
+  9. `Assets/Scenes/Heaven.unity`
+- Подключённые сборки (выборка): `Assembly-CSharp.dll`, `Unity.XR.Oculus.dll`, `Unity.XR.OpenXR.dll`, `Unity.XR.Management.dll`, `Unity.InputSystem.dll`, `Oculus.Platform.dll`, `Normal.Realtime.dll` (переименован в `Svyaz`), `LiteNetLib.dll`, `OPS.Obfuscator.dll`, `OPS.Serialization.Json.dll`, `Newtonsoft.Json.dll`.
+- `RuntimeInitializeOnLoads.json`:
+  - `ColorGrade.Clear`, `QuestRuntimeSettings.Apply`, `Svyaz.Realtime.Hook`
+  - `GorillaLocomotion.Book.Clear`, `DeathZone.Hook`, `GroupTravel.Hook`, `SceneTeleporter.Hook`, `Afk.Hook`, `Banned.Boot`, `Haunt.Clear`, `Kicked.Boot`, `MimicNoTag.Boot`, `ModPanel.Clear/Make`, `NeverAlone.Hook`, `PlayerList.Clear/Make`, `PlayerName.Clear`, `PrivateCode.Clear`, `VersionCheck.Boot`, `MetaLicense.Boot`
+  - `Unity.XR.Management.XRGeneralSettings.AttemptInitializeXRSDKOnLoad` и `AttemptStartXRSDKOnBeforeSplashScreen`
+  - `Unity.XR.Oculus.OculusLoader.RuntimeLoadOVRPlugin`
+  - `Normal.Realtime` / `Debugger` init.
+
+## Сцены и скрипты
+
+`level0` (главная сцена) содержит 209 объектов, среди них:
+`GorillaPlayer`, `Gorilla Rig`, `Main Camera`, `LeftHand Controller`, `RightHand Controller`, `LeftHand Follower`, `RightHand Follower`, `Camera Offset`, `Realtime`, `Environment`, `Canvas`, `EventSystem`, `Key Portal`, `HANGMAN`, `LurkSPawner`, `Feast`, `keyspawner`, `teleporter goal`, `eath treigger`, `Grass Field` и др.
+
+MonoBehaviour в `level0` (pathID → класс):
+- 182 `UnityEngine.EventSystems.EventSystem`
+- 183 `Svyaz.Realtime` (Realtime)
+- 184 `GorillaLocomotion.DesktopTestControls` ← **ключевой класс для flat-режима**
+- 185 `GorillaLocomotion.TagGame`
+- 186/199 `Svyaz.RealtimeView`
+- 187 `UnityEngine.UI.Text`
+- 188 `UnityEngine.UI.GraphicRaycaster`
+- 189 `UnityEngine.UI.CanvasScaler`
+- 190 `GorillaLocomotion.KeyPortal`
+- 191 `UnityEngine.EventSystems.StandaloneInputModule`
+- 192 `Lurker`
+- 193 `GorillaLocomotion.SceneTeleporter`
+- 194 `GorillaLocomotion.HandStepSounds`
+- 195 `Svyaz.AutoReconnect`
+- 196 `Svyaz.RealtimeAvatarManager`
+- 197 `LurkerSpawner`
+- 198 `GorillaLocomotion.Feast`
+- 200 `GorillaLocomotion.KeySpawn`
+- 201 `GorillaLocomotion.TagGoal`
+- 202 `VRPhysicsRig.GrassField`
+- 203 `GorillaLocomotion.DeathZone`
+- 204 `GorillaLocomotion.Player`
+- 205 `Unity.XR.CoreUtils.XROrigin`
+- 206/207 `UnityEngine.InputSystem.XR.TrackedPoseDriver` (RightHand/LeftHand Controller)
+- 208 `UnityEngine.InputSystem.XR.TrackedPoseDriver` (Main Camera)
+- 209 `ColorGrade`
+
+`globalgamemanagers.assets`: 1780 `MonoScript` (все скрипты игры).
+
+## Обфускация metadata
+
+Первые байты `global-metadata.dat`:
+
+```
+7e 07 08 09 42 50 65 0d 82 20 10 11 32 68 14 15
+fa 7d 6b 19 ae 9c 00 1d ee 61 a1 21 3a 29 24 25
+```
+
+Стандартной сигнатуры `AF 1B B1 FA` нет во всём файле. При этом строки (`Assembly-CSharp` на смещении 8 542 603, `mscorlib` на 5 036 051) читаются как обычный текст. Вероятно, зашифрован/изменён только заголовок или применяется потоковое шифрование по блокам (OPS.Obfuscator).
+
+## Полезные строки из metadata (кастомные подсказки/тултипы)
+
+- `kord_banned_until`, `kord_color`, `kord_mic`, `kord_mod_name`, `kord_player_id`, `kord_unlock_`, `kord_unlocks`, `modhide|&kord_mod_undercover`
+- `svyaz.server`, `https://gist.githubusercontent.com/Pan000020/0281a255797fb656ffda4433ef41b68f/raw/server2.txt`
+- `hand this close (meter) + grip = grab`, `hand this close to button collider (meter) = press. inside = always`
+- `move from hand, meter, in book space ...`, `press = same ray`
+- `DesktopTestControls` в списке классов, но его строки/тултипы ещё не извлечены.
+
+## Скрипты
+
+- `tools/merge_unity_splits.py` — склеивает `*.splitN` из распакованного APK в читаемые файлы для UnityPy.
+- `tools/inspect_apk.py` — выводит манифест, файлы, права через androguard.
+- `tools/inspect_unity.py` — читает `globalgamemanagers` (сцены, настройки) и сцены через UnityPy.
+- `tools/scan_metadata_strings.py` — быстрый поиск ключевых строк в `global-metadata.dat`.
+- `tools/hash_apk.ps1` — SHA-256 исходного APK.
+
+## Внешние ссылки/инструменты
+
+- Il2CppDumper: https://github.com/Perfare/Il2CppDumper/releases/tag/v6.7.46
+- UnityPy: https://github.com/K0lb3/UnityPy
+- androguard: https://github.com/androguard/androguard
+- apktool / apksigner / Android build-tools — понадобятся для пересборки и подписи APK.
