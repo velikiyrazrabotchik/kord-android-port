@@ -13,25 +13,25 @@ public final class KordBridge {
     public static final int BTN_MENU    = 1 << 4;
     public static final int BTN_TRIGGER = 1 << 5;
 
-    // Secret Menu self-avatar FX flags (harmless self-only fun poses & camera modes)
+    // Server-safe Secret Menu self-avatar FX flags (strictly within normal VR bounds)
     public static final int FX_HEAD_180     = 1 << 0;
     public static final int FX_HEAD_UPSIDE  = 1 << 1;
     public static final int FX_HEAD_SPIN    = 1 << 2;
     public static final int FX_NECK_BREAK   = 1 << 3;
-    public static final int FX_LONG_ARMS    = 1 << 4;
+    public static final int FX_BOBBLEHEAD   = 1 << 4;
     public static final int FX_TWISTED_ARMS = 1 << 5;
     public static final int FX_HELICOPTER   = 1 << 6;
     public static final int FX_TPOSE        = 1 << 7;
-    public static final int FX_GLITCH       = 1 << 8;
-    public static final int FX_CRAWL        = 1 << 9;
-    public static final int FX_FLOAT_HEAD   = 1 << 10;
+    public static final int FX_NARUTO_RUN   = 1 << 8;
+    public static final int FX_WAVE         = 1 << 9;
+    public static final int FX_CLAP         = 1 << 10;
     public static final int FX_FLAIL        = 1 << 11;
     public static final int FX_DANCE        = 1 << 12;
     public static final int FX_SPIN_BODY    = 1 << 13;
-    public static final int FX_SELFIE_CAM   = 1 << 14;
-    public static final int FX_THIRD_PERSON = 1 << 15;
-    public static final int FX_INVERT_CAM   = 1 << 16;
-    public static final int FX_MOON_JUMP    = 1 << 17;
+    public static final int FX_GLITCH       = 1 << 14;
+    public static final int FX_SELFIE_CAM   = 1 << 15;
+    public static final int FX_THIRD_PERSON = 1 << 16;
+    public static final int FX_INVERT_CAM   = 1 << 17;
 
     static {
         try {
@@ -71,6 +71,10 @@ public final class KordBridge {
         if (sLoaded) nativeResetCamera();
     }
 
+    public static void reconnect() {
+        if (sLoaded) nativeReconnect();
+    }
+
     public static String getDebugStatus() {
         return sLoaded ? nativeGetDebugStatus() : "unloaded";
     }
@@ -81,5 +85,6 @@ public final class KordBridge {
     private static native void nativeSetButtons(int mask);
     private static native void nativeSetFxMask(int mask);
     private static native void nativeResetCamera();
+    private static native void nativeReconnect();
     private static native String nativeGetDebugStatus();
 }

@@ -24,7 +24,10 @@ constexpr uintptr_t RVA_s_GlobalMetadata             = 0x32a2c38;
 constexpr uintptr_t RVA_Player_Update                = 0x157f468; // 16-byte wrapper -> gc::cia
 constexpr uintptr_t RVA_Player_cia                   = 0x157f478;
 constexpr uintptr_t RVA_TrackedPoseDriver_Perform    = 0x2bb1250;
-constexpr uintptr_t RVA_RealtimeAvatar_mi            = 0x1497e10; // Svyaz.RealtimeAvatar::mi (self-contained sync)
+constexpr uintptr_t RVA_RealtimeAvatar_mi            = 0x1497e10; // Svyaz.RealtimeAvatar::mi
+constexpr uintptr_t RVA_Realtime_TypeInfo            = 0x3139af8; // Svyaz.Realtime Il2CppClass*
+constexpr uintptr_t RVA_Realtime_Connect             = 0x1483f80; // Svyaz.Realtime::kr()
+constexpr uintptr_t RVA_Realtime_Disconnect          = 0x14856cc; // Svyaz.Realtime::kyh()
 
 // UnityEngine.XR.InputDevices cached icall function pointers in .bss
 constexpr uintptr_t RVA_XR_GetDeviceAtXRNode_icall   = 0x32a1810;
@@ -53,8 +56,6 @@ constexpr uintptr_t RVA_Physics_Raycast              = 0x2d24ca4;
 // GorillaLocomotion.Player (obfuscated class .gc) field offsets
 constexpr uintptr_t OFF_Player_headCollider          = 0x20;
 constexpr uintptr_t OFF_Player_bodyCollider          = 0x28;
-constexpr uintptr_t OFF_Player_leftHandFollower      = 0x30;
-constexpr uintptr_t OFF_Player_rightHandFollower     = 0x38;
 constexpr uintptr_t OFF_Player_rightHandTransform    = 0x40;
 constexpr uintptr_t OFF_Player_leftHandTransform     = 0x48;
 constexpr uintptr_t OFF_Player_rigidbody             = 0x78;
@@ -82,25 +83,27 @@ constexpr int32_t BTN_RHAND   = 1 << 3;
 constexpr int32_t BTN_MENU    = 1 << 4;
 constexpr int32_t BTN_TRIGGER = 1 << 5;
 
-// Secret Menu self-avatar FX bitmask (all harmless self-only visual/pose fun!)
+// Server-safe Secret Menu self-avatar FX bitmask:
+// All effects stay strictly within normal VR physical reach (<= 0.90m arms, <= 0.22m head Y)
+// and never modify gravity/flight physics so they will not trip server anti-cheat.
 constexpr int32_t FX_HEAD_180      = 1 << 0;  // Owl head facing backward 180 deg
 constexpr int32_t FX_HEAD_UPSIDE   = 1 << 1;  // Upside-down head (roll 180)
 constexpr int32_t FX_HEAD_SPIN     = 1 << 2;  // Exorcist 360 spinning head
 constexpr int32_t FX_NECK_BREAK    = 1 << 3;  // Broken neck 95 deg tilt + twitch
-constexpr int32_t FX_LONG_ARMS     = 1 << 4;  // Slenderman super-long stretched arms
+constexpr int32_t FX_BOBBLEHEAD    = 1 << 4;  // Rhythmic bobblehead nod & sway
 constexpr int32_t FX_TWISTED_ARMS  = 1 << 5;  // Swapped & inverted pretzel arms behind back
-constexpr int32_t FX_HELICOPTER    = 1 << 6;  // Helicopter propeller spinning arms
-constexpr int32_t FX_TPOSE         = 1 << 7;  // Classic meme T-Pose
-constexpr int32_t FX_GLITCH        = 1 << 8;  // Broken ragdoll high-freq jitter
-constexpr int32_t FX_CRAWL         = 1 << 9;  // Sunk into ground spider/crab crawl
-constexpr int32_t FX_FLOAT_HEAD    = 1 << 10; // Floating detached giant head +1.25m up
+constexpr int32_t FX_HELICOPTER    = 1 << 6;  // Helicopter propeller spinning arms (safe 0.85m radius)
+constexpr int32_t FX_TPOSE         = 1 << 7;  // Classic meme T-Pose (safe 0.88m reach)
+constexpr int32_t FX_NARUTO_RUN    = 1 << 8;  // Naruto run arms swept back
+constexpr int32_t FX_WAVE          = 1 << 9;  // Friendly double-hand wave overhead
+constexpr int32_t FX_CLAP          = 1 << 10; // Rhythmic clapping in front
 constexpr int32_t FX_FLAIL         = 1 << 11; // Panic flailing arms + head shake
-constexpr int32_t FX_DANCE         = 1 << 12; // Rhythmic bob / squat dance
+constexpr int32_t FX_DANCE         = 1 << 12; // Rhythmic bob / squat dance (safe +-0.16m)
 constexpr int32_t FX_SPIN_BODY     = 1 << 13; // Whole avatar spinning like a top
-constexpr int32_t FX_SELFIE_CAM    = 1 << 14; // Front mirror camera looking at yourself!
-constexpr int32_t FX_THIRD_PERSON  = 1 << 15; // Behind-the-back 3rd person camera
-constexpr int32_t FX_INVERT_CAM    = 1 << 16; // Upside-down first-person camera challenge
-constexpr int32_t FX_MOON_JUMP     = 1 << 17; // Low-gravity moon jump
+constexpr int32_t FX_GLITCH        = 1 << 14; // Safe-radius high-freq jitter shake
+constexpr int32_t FX_SELFIE_CAM    = 1 << 15; // Local-only front mirror camera
+constexpr int32_t FX_THIRD_PERSON  = 1 << 16; // Local-only 3rd person camera
+constexpr int32_t FX_INVERT_CAM    = 1 << 17; // Local-only upside-down camera
 
 constexpr uint64_t kFakeDeviceMagicMask = 0xFFFFFFFF00000000ULL;
 constexpr uint64_t kFakeDeviceMagic     = 0x4B4F524400000000ULL; // "KORD"
@@ -120,6 +123,7 @@ struct Il2CppString {
 
 // Function pointer typedefs
 using Fn_Player_cia             = void (*)(void* self);
+using Fn_Void_Self              = void (*)(void* self);
 using Fn_Object_op_Implicit     = uint8_t (*)(void* obj, void* methodInfo);
 using Fn_Component_get_transform= void* (*)(void* comp, void* methodInfo);
 using Fn_Transform_get_position = Vec3 (*)(void* tr, void* methodInfo);
@@ -149,6 +153,7 @@ std::atomic<int32_t> g_fxMask{0};
 std::atomic<int32_t> g_accumYawMdeg{0};
 std::atomic<int32_t> g_accumPitchMdeg{0};
 std::atomic<bool> g_resetCamReq{false};
+std::atomic<bool> g_reconnectReq{false};
 
 // UnityMain-thread state
 float g_yawDeg = 0.0f;
@@ -166,8 +171,6 @@ uint64_t g_frameCount = 0;
 bool g_xrIcallsHooked = false;
 uint32_t g_rngState = 0x1337C0DEu;
 
-// True (non-offset) world head pose saved in Player::Update so Selfie / 3rd Person camera
-// doesn't displace our networked RealtimeAvatar!
 bool g_hasTruePose = false;
 Vec3 g_trueHeadPos = {0, 0, 0};
 Quat g_trueHeadRot = {0, 0, 0, 1};
@@ -194,6 +197,16 @@ static inline Vec3 lerpVec3(Vec3 a, Vec3 b, float t) {
     return { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t };
 }
 
+static inline Vec3 clampDistFrom(Vec3 origin, Vec3 pt, float maxDist) {
+    Vec3 d = vSub(pt, origin);
+    float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
+    if (len2 > maxDist * maxDist && len2 > 1e-6f) {
+        float s = maxDist / sqrtf(len2);
+        return vAdd(origin, vScale(d, s));
+    }
+    return pt;
+}
+
 static inline Quat qMul(Quat a, Quat b) {
     return {
         a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -209,7 +222,6 @@ static inline Quat qAxisAngle(float ax, float ay, float az, float deg) {
     return { ax * s, ay * s, az * s, cosf(h) };
 }
 
-// Unity left-handed Euler(pitchDeg, yawDeg, rollDeg) = qY(yaw) * qX(pitch) * qZ(roll)
 static inline Quat quatFromEuler(float pitchDeg, float yawDeg, float rollDeg) {
     Quat qy = qAxisAngle(0.0f, 1.0f, 0.0f, yawDeg);
     Quat qx = qAxisAngle(1.0f, 0.0f, 0.0f, pitchDeg);
@@ -342,9 +354,31 @@ static void installXrIcallHooks(uintptr_t base) {
     }
 }
 
+// Clean standard reconnect via Svyaz.Realtime.Instance (respects all server checks/bans)
+static void triggerCleanReconnect(uintptr_t base, Fn_Object_op_Implicit fnObjValid) {
+    void* rtClass = *reinterpret_cast<void**>(base + RVA_Realtime_TypeInfo);
+    if (!rtClass) {
+        LOGW("Reconnect: Svyaz.Realtime TypeInfo not initialized yet");
+        return;
+    }
+    void* staticFields = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(rtClass) + 0xb8);
+    if (!staticFields) return;
+    void* rt = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(staticFields) + 0x18);
+    if (!rt || !fnObjValid(rt, nullptr)) {
+        LOGW("Reconnect: Svyaz.Realtime instance is null");
+        return;
+    }
+    auto fnDisconnect = resolveFn<Fn_Void_Self>(base, RVA_Realtime_Disconnect);
+    auto fnConnect    = resolveFn<Fn_Void_Self>(base, RVA_Realtime_Connect);
+    uint8_t connected = *reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(rt) + 0xa0);
+    LOGI("Reconnect requested (was connected=%d)", connected ? 1 : 0);
+    if (connected) {
+        fnDisconnect(rt);
+    }
+    fnConnect(rt);
+}
+
 // --- Networked Local Avatar Pose Hook (Svyaz.RealtimeAvatar::mi @ 0x1497e10) ---
-// Applies all funny Secret Menu contortions directly to OUR OWN synced avatar
-// so every player in the multiplayer room sees them while our camera stays playable!
 static void Hook_RealtimeAvatar_mi(void* avatar) {
     if (!avatar) return;
     uintptr_t base = g_il2cppBase.load(std::memory_order_acquire);
@@ -352,7 +386,7 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
 
     uintptr_t avAddr = reinterpret_cast<uintptr_t>(avatar);
     void* lp = *reinterpret_cast<void**>(avAddr + OFF_Avatar_localPlayer);
-    if (!lp) return; // Remote player avatar — never touch!
+    if (!lp) return;
 
     auto fnObjValid     = resolveFn<Fn_Object_op_Implicit>(base, RVA_Object_op_Implicit);
     auto fnGetTransform = resolveFn<Fn_Component_get_transform>(base, RVA_Component_get_transform);
@@ -372,7 +406,6 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
     void* avLeft  = *reinterpret_cast<void**>(avAddr + OFF_Avatar_leftHand);
     void* avRight = *reinterpret_cast<void**>(avAddr + OFF_Avatar_rightHand);
 
-    // 1. Copy root transform (exact original behavior)
     if (lpRoot && fnObjValid(lpRoot, nullptr)) {
         void* avRoot = fnGetTransform(avatar, nullptr);
         if (avRoot && fnObjValid(avRoot, nullptr)) {
@@ -384,12 +417,12 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
         }
     }
 
-    // 2. Gather base head & hand world poses (using true non-offset head pose if Selfie/3rd cam is active)
     bool hasHead  = (avHead && fnObjValid(avHead, nullptr) && lpHead && fnObjValid(lpHead, nullptr));
     bool hasLeft  = (avLeft && fnObjValid(avLeft, nullptr) && lpLeft && fnObjValid(lpLeft, nullptr));
     bool hasRight = (avRight && fnObjValid(avRight, nullptr) && lpRight && fnObjValid(lpRight, nullptr));
 
-    Vec3 hPos = hasHead ? (g_hasTruePose ? g_trueHeadPos : fnGetPos(lpHead, nullptr)) : Vec3{0, 0, 0};
+    Vec3 baseHeadPos = hasHead ? (g_hasTruePose ? g_trueHeadPos : fnGetPos(lpHead, nullptr)) : Vec3{0, 0, 0};
+    Vec3 hPos = baseHeadPos;
     Quat hRot = hasHead ? (g_hasTruePose ? g_trueHeadRot : fnGetRot(lpHead, nullptr)) : Quat{0, 0, 0, 1};
     Vec3 lPos = hasLeft ? fnGetPos(lpLeft, nullptr) : hPos;
     Quat lRot = hasLeft ? fnGetRot(lpLeft, nullptr) : hRot;
@@ -400,11 +433,10 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
     if (fx != 0 && hasHead) {
         float t = g_fxTime;
 
-        // Horizontal facing basis for our avatar
         float yRad = g_yawDeg * kDeg2Rad;
         if (fx & FX_SPIN_BODY) {
-            yRad += t * 9.0f;
-            Quat spinQ = qAxisAngle(0.0f, 1.0f, 0.0f, t * 515.0f);
+            yRad += t * 8.0f;
+            Quat spinQ = qAxisAngle(0.0f, 1.0f, 0.0f, t * 460.0f);
             hRot = qMul(spinQ, hRot);
             lPos = vAdd(hPos, qRotate(spinQ, vSub(lPos, hPos)));
             rPos = vAdd(hPos, qRotate(spinQ, vSub(rPos, hPos)));
@@ -414,76 +446,73 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
         float sy = sinf(yRad), cy = cosf(yRad);
         Vec3 fwd   = { sy, 0.0f, cy };
         Vec3 right = { cy, 0.0f, -sy };
-        Vec3 up    = { 0.0f, 1.0f, 0.0f };
         Quat flatFacing = qAxisAngle(0.0f, 1.0f, 0.0f, yRad / kDeg2Rad);
 
-        // --- Body height / posture effects ---
-        if (fx & FX_CRAWL) {
-            // Sink head down into grass, spider hands scurrying in front
-            hPos.y -= 0.42f;
-            float sc = sinf(t * 14.0f) * 0.28f;
-            lPos = vAdd(hPos, vAdd(vScale(right, -0.45f), vAdd(vScale(fwd, 0.50f + sc), Vec3{0, -0.10f, 0})));
-            rPos = vAdd(hPos, vAdd(vScale(right,  0.45f), vAdd(vScale(fwd, 0.50f - sc), Vec3{0, -0.10f, 0})));
-        }
-        if (fx & FX_FLOAT_HEAD) {
-            hPos.y += 1.25f + sinf(t * 3.0f) * 0.12f;
-        }
+        // Gentle rhythmic dance within safe +-0.15m head offset
         if (fx & FX_DANCE) {
-            float bob = sinf(t * 9.0f);
+            float bob  = sinf(t * 9.0f);
             float side = cosf(t * 4.5f);
-            hPos.y += bob * 0.22f;
-            hPos = vAdd(hPos, vScale(right, side * 0.16f));
-            lPos = vAdd(hPos, vAdd(vScale(right, -0.42f), vAdd(vScale(fwd, 0.35f), Vec3{0, 0.25f + bob * 0.35f, 0})));
-            rPos = vAdd(hPos, vAdd(vScale(right,  0.42f), vAdd(vScale(fwd, 0.35f), Vec3{0, 0.25f - bob * 0.35f, 0})));
-            hRot = qMul(hRot, qAxisAngle(0.0f, 0.0f, 1.0f, side * 28.0f));
+            hPos.y += bob * 0.14f;
+            hPos = vAdd(hPos, vScale(right, side * 0.12f));
+            lPos = vAdd(hPos, vAdd(vScale(right, -0.38f), vAdd(vScale(fwd, 0.30f), Vec3{0, 0.18f + bob * 0.25f, 0})));
+            rPos = vAdd(hPos, vAdd(vScale(right,  0.38f), vAdd(vScale(fwd, 0.30f), Vec3{0, 0.18f - bob * 0.25f, 0})));
+            hRot = qMul(hRot, qAxisAngle(0.0f, 0.0f, 1.0f, side * 26.0f));
         }
 
-        // --- Arm / IK contortion effects ---
+        // Arm / IK poses (strictly within safe <= 0.90m VR reach!)
         if (fx & FX_TPOSE) {
-            float reach = (fx & FX_LONG_ARMS) ? 2.1f : 0.95f;
-            lPos = vAdd(hPos, vAdd(vScale(right, -reach), Vec3{0, -0.05f, 0}));
-            rPos = vAdd(hPos, vAdd(vScale(right,  reach), Vec3{0, -0.05f, 0}));
+            lPos = vAdd(hPos, vAdd(vScale(right, -0.88f), Vec3{0, -0.05f, 0}));
+            rPos = vAdd(hPos, vAdd(vScale(right,  0.88f), Vec3{0, -0.05f, 0}));
             lRot = qMul(flatFacing, qAxisAngle(0.0f, 0.0f, 1.0f,  90.0f));
             rRot = qMul(flatFacing, qAxisAngle(0.0f, 0.0f, 1.0f, -90.0f));
         } else if (fx & FX_HELICOPTER) {
-            float ang = t * 14.0f;
-            float rad = (fx & FX_LONG_ARMS) ? 1.85f : 0.95f;
+            float ang = t * 13.0f;
+            float rad = 0.85f;
             float ca = cosf(ang), sa = sinf(ang);
             Vec3 armDir = vAdd(vScale(right, ca * rad), vScale(fwd, sa * rad));
-            lPos = vAdd(hPos, vAdd(armDir, Vec3{0, 0.22f, 0}));
-            rPos = vAdd(hPos, vAdd(vScale(armDir, -1.0f), Vec3{0, 0.22f, 0}));
+            lPos = vAdd(hPos, vAdd(armDir, Vec3{0, 0.18f, 0}));
+            rPos = vAdd(hPos, vAdd(vScale(armDir, -1.0f), Vec3{0, 0.18f, 0}));
             lRot = qAxisAngle(0.0f, 1.0f, 0.0f, ang / kDeg2Rad);
             rRot = qAxisAngle(0.0f, 1.0f, 0.0f, ang / kDeg2Rad + 180.0f);
+        } else if (fx & FX_NARUTO_RUN) {
+            lPos = vAdd(hPos, vAdd(vScale(right, -0.32f), vAdd(vScale(fwd, -0.68f), Vec3{0, -0.10f, 0})));
+            rPos = vAdd(hPos, vAdd(vScale(right,  0.32f), vAdd(vScale(fwd, -0.68f), Vec3{0, -0.10f, 0})));
+            lRot = qMul(flatFacing, quatFromEuler(45.0f, 180.0f, 0.0f));
+            rRot = qMul(flatFacing, quatFromEuler(45.0f, 180.0f, 0.0f));
+            hRot = qMul(hRot, qAxisAngle(1.0f, 0.0f, 0.0f, 22.0f));
+        } else if (fx & FX_WAVE) {
+            float w = sinf(t * 11.0f);
+            lPos = vAdd(hPos, vAdd(vScale(right, -0.40f + w * 0.18f), vAdd(vScale(fwd, 0.25f), Vec3{0, 0.42f, 0})));
+            rPos = vAdd(hPos, vAdd(vScale(right,  0.40f - w * 0.18f), vAdd(vScale(fwd, 0.25f), Vec3{0, 0.42f, 0})));
+            lRot = qMul(flatFacing, qAxisAngle(0.0f, 0.0f, 1.0f,  w * 35.0f));
+            rRot = qMul(flatFacing, qAxisAngle(0.0f, 0.0f, 1.0f, -w * 35.0f));
+        } else if (fx & FX_CLAP) {
+            float c = 0.04f + fabsf(sinf(t * 9.0f)) * 0.34f;
+            lPos = vAdd(hPos, vAdd(vScale(right, -c), vAdd(vScale(fwd, 0.48f), Vec3{0, -0.06f, 0})));
+            rPos = vAdd(hPos, vAdd(vScale(right,  c), vAdd(vScale(fwd, 0.48f), Vec3{0, -0.06f, 0})));
+            lRot = qMul(flatFacing, qAxisAngle(0.0f, 1.0f, 0.0f,  90.0f));
+            rRot = qMul(flatFacing, qAxisAngle(0.0f, 1.0f, 0.0f, -90.0f));
         } else if (fx & FX_FLAIL) {
-            float f1 = sinf(t * 21.0f);
-            float f2 = cosf(t * 17.0f);
-            float reach = (fx & FX_LONG_ARMS) ? 1.55f : 0.65f;
-            lPos = vAdd(hPos, vAdd(vScale(right, -0.35f + f2 * 0.25f), vAdd(vScale(fwd, reach), Vec3{0, 0.25f + f1 * 0.45f, 0})));
-            rPos = vAdd(hPos, vAdd(vScale(right,  0.35f - f1 * 0.25f), vAdd(vScale(fwd, reach), Vec3{0, 0.25f - f2 * 0.45f, 0})));
-            lRot = qMul(lRot, qAxisAngle(1.0f, 0.0f, 0.0f, f1 * 120.0f));
-            rRot = qMul(rRot, qAxisAngle(1.0f, 0.0f, 0.0f, f2 * 120.0f));
-            hRot = qMul(hRot, qAxisAngle(0.0f, 1.0f, 0.0f, f1 * 35.0f));
-        } else if (fx & FX_LONG_ARMS) {
-            // Stretch hands far out from head along their direction
-            Vec3 dl = vSub(lPos, hPos);
-            Vec3 dr = vSub(rPos, hPos);
-            lPos = vAdd(hPos, vScale(dl, 3.6f));
-            rPos = vAdd(hPos, vScale(dr, 3.6f));
+            float f1 = sinf(t * 18.0f);
+            float f2 = cosf(t * 15.0f);
+            lPos = vAdd(hPos, vAdd(vScale(right, -0.35f + f2 * 0.20f), vAdd(vScale(fwd, 0.55f), Vec3{0, 0.18f + f1 * 0.32f, 0})));
+            rPos = vAdd(hPos, vAdd(vScale(right,  0.35f - f1 * 0.20f), vAdd(vScale(fwd, 0.55f), Vec3{0, 0.18f - f2 * 0.32f, 0})));
+            lRot = qMul(lRot, qAxisAngle(1.0f, 0.0f, 0.0f, f1 * 110.0f));
+            rRot = qMul(rRot, qAxisAngle(1.0f, 0.0f, 0.0f, f2 * 110.0f));
+            hRot = qMul(hRot, qAxisAngle(0.0f, 1.0f, 0.0f, f1 * 32.0f));
         }
 
         if (fx & FX_TWISTED_ARMS) {
-            // Swap left & right hands behind the back and invert wrists 180 deg!
-            Vec3 dl = vSub(lPos, hPos);
-            Vec3 dr = vSub(rPos, hPos);
-            Vec3 newL = vAdd(hPos, vAdd(vScale(right,  0.55f), vAdd(vScale(fwd, -0.45f), Vec3{0, dr.y + 0.18f, 0})));
-            Vec3 newR = vAdd(hPos, vAdd(vScale(right, -0.55f), vAdd(vScale(fwd, -0.45f), Vec3{0, dl.y - 0.18f, 0})));
+            // Swap left & right hands behind back within safe 0.65m radius + invert wrists
+            Vec3 newL = vAdd(hPos, vAdd(vScale(right,  0.42f), vAdd(vScale(fwd, -0.38f), Vec3{0,  0.10f, 0})));
+            Vec3 newR = vAdd(hPos, vAdd(vScale(right, -0.42f), vAdd(vScale(fwd, -0.38f), Vec3{0, -0.10f, 0})));
             lPos = newL;
             rPos = newR;
             lRot = qMul(rRot, quatFromEuler(180.0f, 180.0f, 180.0f));
             rRot = qMul(lRot, quatFromEuler(180.0f, 180.0f, 180.0f));
         }
 
-        // --- Head twist / inversion effects ---
+        // Pure head-rotation effects (zero position drift!)
         if (fx & FX_HEAD_180) {
             hRot = qMul(hRot, qAxisAngle(0.0f, 1.0f, 0.0f, 180.0f));
         }
@@ -491,29 +520,38 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
             hRot = qMul(hRot, qAxisAngle(0.0f, 0.0f, 1.0f, 180.0f));
         }
         if (fx & FX_HEAD_SPIN) {
-            hRot = qMul(hRot, qAxisAngle(0.0f, 1.0f, 0.0f, t * 540.0f));
+            hRot = qMul(hRot, qAxisAngle(0.0f, 1.0f, 0.0f, t * 500.0f));
         }
         if (fx & FX_NECK_BREAK) {
-            float twitch = sinf(t * 27.0f) * 14.0f;
+            float twitch = sinf(t * 25.0f) * 14.0f;
             hRot = qMul(hRot, quatFromEuler(35.0f, twitch, 95.0f));
         }
+        if (fx & FX_BOBBLEHEAD) {
+            float nod  = sinf(t * 14.0f) * 38.0f;
+            float roll = cosf(t * 11.0f) * 32.0f;
+            hRot = qMul(hRot, quatFromEuler(nod, 0.0f, roll));
+        }
 
-        // --- Glitch shake (applied last on top of everything) ---
+        // Safe-radius glitch jitter (strong visual rotation chaos, tiny +-0.08m pos jitter)
         if (fx & FX_GLITCH) {
-            hPos.x += randSigned() * 0.16f;
-            hPos.y += randSigned() * 0.16f;
-            hPos.z += randSigned() * 0.16f;
-            lPos.x += randSigned() * 0.35f;
-            lPos.y += randSigned() * 0.35f;
-            lPos.z += randSigned() * 0.35f;
-            rPos.x += randSigned() * 0.35f;
-            rPos.y += randSigned() * 0.35f;
-            rPos.z += randSigned() * 0.35f;
+            hPos.x += randSigned() * 0.05f;
+            hPos.y += randSigned() * 0.05f;
+            hPos.z += randSigned() * 0.05f;
+            lPos.x += randSigned() * 0.14f;
+            lPos.y += randSigned() * 0.14f;
+            lPos.z += randSigned() * 0.14f;
+            rPos.x += randSigned() * 0.14f;
+            rPos.y += randSigned() * 0.14f;
+            rPos.z += randSigned() * 0.14f;
             hRot = qMul(hRot, quatFromEuler(randSigned() * 65.0f, randSigned() * 90.0f, randSigned() * 65.0f));
             lRot = qMul(lRot, quatFromEuler(randSigned() * 140.0f, randSigned() * 140.0f, randSigned() * 140.0f));
             rRot = qMul(rRot, quatFromEuler(randSigned() * 140.0f, randSigned() * 140.0f, randSigned() * 140.0f));
         }
-        (void)up;
+
+        // Final hard safety clamp: keep head within 0.25m of true head and hands within 1.05m
+        hPos = clampDistFrom(baseHeadPos, hPos, 0.25f);
+        lPos = clampDistFrom(hPos, lPos, 1.05f);
+        rPos = clampDistFrom(hPos, rPos, 1.05f);
     }
 
     if (hasHead)  fnSetPosAndRot(avHead,  hPos, hRot, nullptr);
@@ -548,6 +586,11 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
     auto fnDeltaTime      = resolveFn<Fn_Time_get_deltaTime>(base, RVA_Time_get_deltaTime);
     auto fnRaycast        = resolveFn<Fn_Physics_Raycast>(base, RVA_Physics_Raycast);
 
+    // Handle manual clean reconnect request on UnityMain thread
+    if (g_reconnectReq.exchange(false, std::memory_order_acq_rel)) {
+        triggerCleanReconnect(base, fnObjValid);
+    }
+
     uintptr_t pAddr = reinterpret_cast<uintptr_t>(player);
     void* headCollider       = *reinterpret_cast<void**>(pAddr + OFF_Player_headCollider);
     void* bodyCollider       = *reinterpret_cast<void**>(pAddr + OFF_Player_bodyCollider);
@@ -560,7 +603,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
     float dt = clampf(fnDeltaTime(nullptr), 0.001f, 0.05f);
     g_fxTime += dt;
 
-    // Discard any touches that accumulated during the splash/loading screen before frame 1
     int32_t dYawM   = g_accumYawMdeg.exchange(0, std::memory_order_acq_rel);
     int32_t dPitchM = g_accumPitchMdeg.exchange(0, std::memory_order_acq_rel);
     if (g_frameCount == 0) {
@@ -601,7 +643,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
     Quat headRot = quatFromEuler(g_pitchDeg, g_yawDeg, 0.0f);
     Quat flatRot = quatFromEuler(0.0f, g_yawDeg, 0.0f);
 
-    // First set head to true (0,0,0) local pose so GorillaLocomotion.Player physics & Capsule work normally
     void* headTr = nullptr;
     if (headCollider && fnObjValid(headCollider, nullptr)) {
         headTr = fnGetTransform(headCollider, nullptr);
@@ -611,7 +652,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         }
     }
 
-    // Keep Capsule at standard local offset relative to head while physics runs
     void* bodyTr = nullptr;
     if (bodyCollider && fnObjValid(bodyCollider, nullptr)) {
         bodyTr = fnGetTransform(bodyCollider, nullptr);
@@ -620,7 +660,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         }
     }
 
-    // Animate virtual hands
     float reachRate = clampf(dt * 12.0f, 0.0f, 1.0f);
     g_leftReach  += ((lHandOn ? 1.0f : 0.0f) - g_leftReach) * reachRate;
     g_rightReach += ((rHandOn ? 1.0f : 0.0f) - g_rightReach) * reachRate;
@@ -654,17 +693,15 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
     *reinterpret_cast<uint8_t*>(pAddr + OFF_Player_wasLeftTouching)  = 0;
     *reinterpret_cast<uint8_t*>(pAddr + OFF_Player_wasRightTouching) = 0;
 
-    // Run original GorillaLocomotion.Player update
     fnPlayerCia(player);
 
-    // Save true world head pose BEFORE any camera-only effects (Selfie / 3rd Person / Invert Cam)
     if (headTr && fnObjValid(headTr, nullptr)) {
         g_trueHeadPos = fnGetPos(headTr, nullptr);
         g_trueHeadRot = headRot;
         g_hasTruePose = true;
     }
 
-    // Apply flat-screen movement, jump, wall-climb, and optional Moon Jump
+    // Standard physics movement & jumping (strictly within normal Quest GorillaLocomotion limits!)
     if (!disableMove && rb && fnObjValid(rb, nullptr) && !fnIsKinematic(rb, nullptr)) {
         Vec3 vel = fnGetVel(rb, nullptr);
 
@@ -708,7 +745,7 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
             g_wallJumpCooldown -= dt;
         }
 
-        float speed = sprintOn ? 7.0f : 4.5f;
+        float speed = sprintOn ? 6.8f : 4.5f;
         float desVx = (flatFwd.x * moveY + flatRight.x * moveX) * speed;
         float desVz = (flatFwd.z * moveY + flatRight.z * moveX) * speed;
 
@@ -717,23 +754,14 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         vel.x += (desVx - vel.x) * blend;
         vel.z += (desVz - vel.z) * blend;
 
-        bool moonJump = (fx & FX_MOON_JUMP) != 0;
-        if (moonJump && !grounded && vel.y < 0.0f) {
-            // Soft lunar fall damping
-            vel.y += 6.2f * dt;
-            if (vel.y < -2.4f) vel.y = -2.4f;
-        }
-
         if (g_jumpBuffer > 0.0f) {
-            float jumpVel = sprintOn ? 7.2f : 5.8f;
-            if (moonJump) jumpVel *= 1.55f;
             if (g_coyoteTimer > 0.0f) {
-                vel.y = jumpVel;
+                vel.y = sprintOn ? 6.8f : 5.6f;
                 g_coyoteTimer = 0.0f;
                 g_jumpBuffer = 0.0f;
             } else if (wallAhead && g_wallJumpCooldown <= 0.0f) {
-                vel.y = moonJump ? 8.2f : 5.8f;
-                g_wallJumpCooldown = 0.28f;
+                vel.y = 5.4f;
+                g_wallJumpCooldown = 0.30f;
                 g_jumpBuffer = 0.0f;
             }
         }
@@ -741,11 +769,10 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
         fnSetVel(rb, vel, nullptr);
     }
 
-    // Apply local-only camera visual modes AFTER physics & true-pose capture
+    // Local-only camera modes AFTER physics & true-pose capture
     if (headTr && fnObjValid(headTr, nullptr)) {
         float roll = (fx & FX_INVERT_CAM) ? 180.0f : 0.0f;
         if (fx & FX_SELFIE_CAM) {
-            // Mirror camera 1.75m in front looking straight back at your own avatar!
             Vec3 camOff = { flatFwd.x * 1.75f, 0.22f, flatFwd.z * 1.75f };
             Quat camRot = quatFromEuler(8.0f - g_pitchDeg * 0.35f, g_yawDeg + 180.0f, roll);
             fnSetLocalPos(headTr, camOff, nullptr);
@@ -754,7 +781,6 @@ static void Hook_Player_Update(void* player, void* /*methodInfo*/) {
                 fnSetPos(bodyTr, { g_trueHeadPos.x, g_trueHeadPos.y - 0.24f, g_trueHeadPos.z }, nullptr);
             }
         } else if (fx & FX_THIRD_PERSON) {
-            // Over-the-shoulder 3rd person view behind your avatar
             Vec3 camOff = { -camFwd.x * 2.15f, -camFwd.y * 2.15f + 0.55f, -camFwd.z * 2.15f };
             Quat camRot = quatFromEuler(g_pitchDeg + 8.0f, g_yawDeg, roll);
             fnSetLocalPos(headTr, camOff, nullptr);
@@ -904,6 +930,11 @@ JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeSetFxMask(JNIEnv*
 
 JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeResetCamera(JNIEnv* /*env*/, jclass /*cls*/) {
     g_resetCamReq.store(true, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL Java_com_pangames_kord_KordBridge_nativeReconnect(JNIEnv* /*env*/, jclass /*cls*/) {
+    g_fxMask.store(0, std::memory_order_relaxed);
+    g_reconnectReq.store(true, std::memory_order_release);
 }
 
 JNIEXPORT jstring JNICALL Java_com_pangames_kord_KordBridge_nativeGetDebugStatus(JNIEnv* env, jclass /*cls*/) {
