@@ -5,10 +5,11 @@ mkdir -p out
 adb shell getprop ro.product.cpu.abilist | tee out/abilist.txt
 adb shell getprop ro.dalvik.vm.native.bridge | tee -a out/abilist.txt
 adb install -r apk/Kord-Flat-debug.apk 2>&1 | tee out/install.txt
+adb shell pm grant com.pangames.kord android.permission.RECORD_AUDIO 2>&1 || true
 adb shell pm list packages | grep -i kord | tee -a out/install.txt
 
 adb logcat -c
-adb shell am start -W -n com.pangames.kord/com.unity3d.player.UnityPlayerActivity 2>&1 | tee out/start.txt
+adb shell am start -W -n com.pangames.kord/com.pangames.kord.KordFlatActivity 2>&1 | tee out/start.txt
 
 i=0
 content=0

@@ -92,14 +92,32 @@ def main() -> None:
         print(__doc__)
         raise SystemExit(2)
     src, dst = sys.argv[1], sys.argv[2]
-    keep_xr = "--keep-xr" in sys.argv
-    keep_xr_settings = "--keep-xr-settings" in sys.argv
+    args = sys.argv[3:]
+    keep_xr = "--keep-xr" in args
+    keep_xr_settings = "--keep-xr-settings" in args
+
+    def get_opt(flag: str):
+        if flag in args:
+            idx = args.index(flag)
+            if idx + 1 >= len(args):
+                raise SystemExit(f"ERROR: {flag} requires a value")
+            return args[idx + 1]
+        return None
+
+    classes2_path = get_opt("--classes2")
+    native_lib_path = get_opt("--native-lib")
+    activity_name = get_opt("--activity") or "com.pangames.kord.KordFlatActivity"
+
     if os.path.abspath(src) == os.path.abspath(dst):
         raise SystemExit("source and destination must differ")
 
+    replace_strings = None
+    if classes2_path:
+        replace_strings = {"com.unity3d.player.UnityPlayerActivity": activity_name}
+
     with zipfile.ZipFile(src, "r") as zin:
         manifest = zin.read("AndroidManifest.xml")
-        new_manifest = patch_manifest(manifest, verbose=True)
+        new_manifest = patch_manifest(manifest, verbose=True, replace_strings=replace_strings)
         boot_name = "assets/bin/Data/boot.config"
         boot = zin.read(boot_name)
         new_boot, dropped = patch_boot_config(boot, keep_xr)
@@ -134,9 +152,17 @@ def main() -> None:
             print("--keep-xr-settings: XR settings left unchanged")
             replacement = {}
 
+        extra_entries = {}
+        if classes2_path:
+            extra_entries["classes2.dex"] = open(classes2_path, "rb").read()
+        if native_lib_path:
+            extra_entries["lib/arm64-v8a/libkordflat.so"] = open(native_lib_path, "rb").read()
+
         with zipfile.ZipFile(dst, "w") as zout:
             for info in zin.infolist():
                 name = info.filename
+                if name in extra_entries:
+                    continue
                 new_info = zipfile.ZipInfo(name, date_time=info.date_time)
                 new_info.external_attr = info.external_attr
                 new_info.internal_attr = info.internal_attr
@@ -158,6 +184,11 @@ def main() -> None:
                             if not buf:
                                 break
                             w.write(buf)
+            for ename, edata in extra_entries.items():
+                ei = zipfile.ZipInfo(ename, date_time=(2026, 1, 1, 0, 0, 0))
+                ei.compress_type = zipfile.ZIP_DEFLATED
+                zout.writestr(ei, edata)
+                print(f"added {ename} ({len(edata)} bytes)")
     print("wrote", dst, os.path.getsize(dst), "bytes")
 
 

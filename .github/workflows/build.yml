@@ -10,12 +10,17 @@ on:
       run_emulator:
         description: "Run emulator smoke test after build"
         type: boolean
+        default: false
+      build_full_apk:
+        description: "Also build full 220MB APK artifact (disable for fast overlay-only build)"
+        type: boolean
         default: true
   push:
     paths:
       - ".github/workflows/build.yml"
       - "tools/patch_apk_raw.py"
       - "tools/axml_patch.py"
+      - "flat_overlay/**"
 
 permissions:
   contents: read
@@ -24,10 +29,71 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  build:
+  build-overlay:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Compile libkordflat.so (arm64-v8a) and classes2.dex
+        run: |
+          set -euo pipefail
+          mkdir -p overlay_out cls
+
+          # Locate Android NDK clang++
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)}}"
+          echo "NDK=$NDK"
+          CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++"
+          "$CXX" --version
+
+          "$CXX" -shared -fPIC -O2 -std=c++17 -Wall -Wextra \
+            -Wl,--build-id=none -s \
+            flat_overlay/native/kordflat.cpp \
+            -llog -ldl -lm \
+            -o overlay_out/libkordflat.so
+          ls -lh overlay_out/libkordflat.so
+          file overlay_out/libkordflat.so
+
+          # Locate Android platform jar + d8
+          PLATFORM_JAR="$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "PLATFORM_JAR=$PLATFORM_JAR"
+          echo "BT=$BT"
+
+          javac --release 11 -cp "$PLATFORM_JAR" -d cls \
+            flat_overlay/stub/com/unity3d/player/UnityPlayerActivity.java \
+            flat_overlay/java/com/pangames/kord/KordBridge.java \
+            flat_overlay/java/com/pangames/kord/KordHudView.java \
+            flat_overlay/java/com/pangames/kord/KordFlatActivity.java
+
+          # Package ONLY com/pangames/kord/*.class (never the compile-only UnityPlayerActivity stub!)
+          find cls/com/pangames/kord -name "*.class" | sort
+          "$BT/d8" --min-api 29 --lib "$PLATFORM_JAR" --output overlay_out \
+            $(find cls/com/pangames/kord -name "*.class" | sort)
+          mv overlay_out/classes.dex overlay_out/classes2.dex
+          ls -lh overlay_out/classes2.dex
+
+      - name: Upload overlay artifact (libkordflat.so + classes2.dex)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kord-flat-overlay
+          path: |
+            overlay_out/libkordflat.so
+            overlay_out/classes2.dex
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_full_apk }}
+    needs: build-overlay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download compiled overlay
+        uses: actions/download-artifact@v4
+        with:
+          name: kord-flat-overlay
+          path: overlay_out
 
       - name: Download base APK from private release
         run: |
@@ -35,9 +101,12 @@ jobs:
           sha256sum KORD_ORIGINAL.apk
           ls -lh KORD_ORIGINAL.apk
 
-      - name: Raw-patch manifest and boot.config (no apktool)
+      - name: Raw-patch manifest, boot.config, XR settings, and inject flat overlay
         run: |
-          python3 tools/patch_apk_raw.py KORD_ORIGINAL.apk Kord-Flat-unsigned.apk ${{ inputs.keep_xr && '--keep-xr' || '' }}
+          python3 tools/patch_apk_raw.py KORD_ORIGINAL.apk Kord-Flat-unsigned.apk \
+            --classes2 overlay_out/classes2.dex \
+            --native-lib overlay_out/libkordflat.so \
+            ${{ inputs.keep_xr && '--keep-xr' || '' }}
 
       - name: Align and sign APK
         id: sign
@@ -51,10 +120,10 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs Kord-Flat-debug.apk
           echo "--- patched manifest (badging) ---"
           "$BT/aapt2" dump badging Kord-Flat-debug.apk | head -40 || true
-          echo "--- manifest xmltree (vr markers) ---"
-          "$BT/aapt2" dump xmltree Kord-Flat-debug.apk --file AndroidManifest.xml | grep -iE "headtracking|oculus|samsung|vr" || true
-          echo "--- boot.config in apk ---"
-          unzip -p Kord-Flat-debug.apk assets/bin/Data/boot.config
+          echo "--- manifest xmltree (activity & vr markers) ---"
+          "$BT/aapt2" dump xmltree Kord-Flat-debug.apk --file AndroidManifest.xml | grep -iE "KordFlat|UnityPlayer|headtracking|oculus|samsung|vr" || true
+          echo "--- overlay files in apk ---"
+          unzip -l Kord-Flat-debug.apk | grep -E "classes2\.dex|libkordflat\.so"
           sha256sum Kord-Flat-debug.apk | tee sha256.txt
           ls -lh Kord-Flat-debug.apk
           cp debug.keystore Kord-debug.keystore
@@ -71,7 +140,7 @@ jobs:
           retention-days: 14
 
   emulator:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator && inputs.build_full_apk }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -66,8 +66,80 @@ def _start_element_info(chunk: bytes, strings):
     return name, attrs
 
 
-def patch_manifest(data: bytes, verbose: bool = False) -> bytes:
-    """Remove VR-only declarations from a binary AndroidManifest.xml."""
+def rebuild_string_pool(chunk: bytes, replace_strings: dict) -> tuple:
+    """Replace exact string entries in a RES_STRING_POOL chunk (UTF-16LE or UTF-8, no styles)."""
+    ctype, hsize, csize = struct.unpack_from("<HHI", chunk, 0)
+    assert ctype == RES_STRING_POOL_TYPE, hex(ctype)
+    string_count, style_count, flags, strings_start, styles_start = struct.unpack_from("<IIIII", chunk, 8)
+    if style_count != 0:
+        raise ValueError(f"rebuild_string_pool: style_count={style_count} unsupported")
+
+    strings = parse_string_pool(chunk, 0)
+    replaced = []
+    new_strings = []
+    for s in strings:
+        if s in replace_strings:
+            ns = replace_strings[s]
+            replaced.append((s, ns))
+            new_strings.append(ns)
+        else:
+            new_strings.append(s)
+
+    if not replaced:
+        return chunk, strings, []
+
+    utf8 = bool(flags & UTF8_FLAG)
+    offsets = []
+    blob = bytearray()
+    for s in new_strings:
+        offsets.append(len(blob))
+        if utf8:
+            u16_len = len(s.encode("utf-16-le")) // 2
+            u8_bytes = s.encode("utf-8")
+            u8_len = len(u8_bytes)
+            for n in (u16_len, u8_len):
+                if n >= 0x80:
+                    blob.append(((n >> 8) & 0x7F) | 0x80)
+                    blob.append(n & 0xFF)
+                else:
+                    blob.append(n)
+            blob.extend(u8_bytes)
+            blob.append(0)
+        else:
+            u16 = s.encode("utf-16-le")
+            u16_len = len(u16) // 2
+            if u16_len >= 0x8000:
+                blob.extend(struct.pack("<HH", ((u16_len >> 16) & 0x7FFF) | 0x8000, u16_len & 0xFFFF))
+            else:
+                blob.extend(struct.pack("<H", u16_len))
+            blob.extend(u16)
+            blob.extend(b"\x00\x00")
+
+    # Pad string data to 4-byte boundary
+    while len(blob) % 4 != 0:
+        blob.append(0)
+
+    new_strings_start = hsize + 4 * len(offsets)
+    new_csize = new_strings_start + len(blob)
+    header = struct.pack(
+        "<HHIIIIII",
+        RES_STRING_POOL_TYPE,
+        hsize,
+        new_csize,
+        len(new_strings),
+        0,
+        flags,
+        new_strings_start,
+        0,
+    )
+    off_table = struct.pack(f"<{len(offsets)}I", *offsets)
+    new_chunk = header + off_table + bytes(blob)
+    assert len(new_chunk) == new_csize
+    return new_chunk, new_strings, replaced
+
+
+def patch_manifest(data: bytes, verbose: bool = False, replace_strings: dict = None) -> bytes:
+    """Remove VR-only declarations (and optionally replace strings) in binary AndroidManifest.xml."""
     ctype, hsize, total = struct.unpack_from("<HHI", data, 0)
     if ctype != RES_XML_TYPE:
         raise ValueError(f"not AXML: type={ctype:#x}")
@@ -79,14 +151,17 @@ def patch_manifest(data: bytes, verbose: bool = False) -> bytes:
     children = []
     pos = hsize
     strings = None
-    resmap = None
+    replaced = []
     while pos + 8 <= len(data):
         t, hs, sz = struct.unpack_from("<HHI", data, pos)
         if sz < 8 or pos + sz > len(data):
             raise ValueError(f"bad chunk at {pos}: type={t:#x} size={sz}")
         chunk = data[pos:pos + sz]
         if t == RES_STRING_POOL_TYPE and strings is None:
-            strings = parse_string_pool(data, pos)
+            if replace_strings:
+                chunk, strings, replaced = rebuild_string_pool(chunk, replace_strings)
+            else:
+                strings = parse_string_pool(data, pos)
         children.append((pos, t, chunk))
         pos += sz
     assert strings is not None
@@ -168,11 +243,15 @@ def patch_manifest(data: bytes, verbose: bool = False) -> bytes:
     new_total = hsize + len(body)
     header = struct.pack("<HHI", RES_XML_TYPE, hsize, new_total)
     if verbose:
-        print(f"AXML: {len(data)} -> {new_total} bytes, removed {len(removed)} elements")
+        print(f"AXML: {len(data)} -> {new_total} bytes, removed {len(removed)} elements, replaced {len(replaced)} strings")
         for name, attrs in removed:
             print("  removed", name, attrs)
+        for old_s, new_s in replaced:
+            print(f"  replaced string: {old_s!r} -> {new_s!r}")
     if not removed:
         raise SystemExit("ERROR: no manifest elements were removed (pattern mismatch)")
+    if replace_strings and not replaced:
+        raise SystemExit("ERROR: requested string replacements did not match any manifest string")
     return header + body
 
 
