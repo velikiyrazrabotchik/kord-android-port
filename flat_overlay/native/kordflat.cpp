@@ -358,8 +358,8 @@ static void Hook_RealtimeAvatar_mi(void* avatar) {
     auto fnGetTransform = resolveFn<Fn_Component_get_transform>(base, RVA_Component_get_transform);
     auto fnGetPos       = resolveFn<Fn_Transform_get_position>(base, RVA_Transform_get_position);
     auto fnGetRot       = resolveFn<Fn_Transform_get_rotation>(base, RVA_Transform_get_rotation);
-    auto fnGetScale     = resolveFn<Fn_Transform_get_scale>(base, RVA_Transform_get_scale);
-    auto fnSetScale     = resolveFn<Fn_Transform_set_scale>(base, RVA_Transform_set_scale);
+    auto fnGetScale     = resolveFn<Fn_Transform_get_scale>(base, RVA_Transform_get_localScale);
+    auto fnSetScale     = resolveFn<Fn_Transform_set_scale>(base, RVA_Transform_set_localScale);
     auto fnSetPosAndRot = resolveFn<Fn_Transform_SetPosAndRot>(base, RVA_Transform_SetPosAndRot);
 
     uintptr_t lpAddr = reinterpret_cast<uintptr_t>(lp);
