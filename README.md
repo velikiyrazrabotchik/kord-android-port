@@ -8,6 +8,7 @@
 [![Graphics](https://img.shields.io/badge/Renderer-Vulkan-AC162C?logo=vulkan&logoColor=white)](#requirements)
 [![Target Game](https://img.shields.io/badge/Kord-v0.5.5-7C3AED)](#requirements)
 [![CI Build](https://github.com/velikiyrazrabotchik/kord-android-port/actions/workflows/build.yml/badge.svg)](https://github.com/velikiyrazrabotchik/kord-android-port/actions/workflows/build.yml)
+[![Telegram](https://img.shields.io/badge/Telegram-@k99enchannel-26A5E4?logo=telegram&logoColor=white)](https://t.me/k99enchannel)
 
 Play Kord on ordinary Android phones without a VR headset — complete with multi-touch controls, live online multiplayer (`Svyaz`), Push-to-Talk voice chat, and an Emotes & Camera menu.
 
@@ -122,6 +123,10 @@ apksigner sign --ks my.keystore --out Kord-Android-v0.5.5-flat.apk Kord-aligned.
 ```
 
 ---
+
+## Community & Updates
+
+Follow updates, new builds, and news on Telegram: **[@k99enchannel](https://t.me/k99enchannel)**
 
 ## Documentation
 
