@@ -195,8 +195,46 @@ fa 7d 6b 19 ae 9c 00 1d ee 61 a1 21 3a 29 24 25
 - 15 опросов по 20 с: `screen_$i.png`, `poll.txt` (pid, размер png, последние 12 строк логов процесса по маске Unity/IL2CPP/OVRPlugin/Oculus/XRGeneral/CRASH/Fatal), останов при размере png > 40000 три опроса подряд или смерти процесса; в конце `logcat.txt` целиком и `dumpsys window`.
 - Run `52310148028` (dispatch) запущен в 13:59:26 UTC; build успешен, emulator job шёл на момент паузы.
 
-### Идеи для flat-управления
+### Идеи для flat-управления (РЕАЛИЗОВАНО)
 
-- DEX-оверлей: собрать в Actions `classes2.dex` (javac + d8) с подклассом `UnityPlayerActivity` (указать в манифесте), экранными джойстиком/кнопками; тач/кей-события отправлять в Unity (`dispatchTouchEvent`/`dispatchKeyEvent`/`onGenericMotionEvent`). Проверить, читает ли `GorillaLocomotion.Player` legacy `UnityEngine.Input` или InputSystem-устройства.
-- Если Player использует `UnityEngine.XR.InputDevices`/XRController — эмулировать XR-устройства нечем из Java; тогда вариант — патч `libil2cpp.so` (адресный) или пересборка логики на C# с использованием Unity-данных (UnityPy читает сцены/ресурсы).
-- Камера без XRHMD: TrackedPoseDriver не найдёт устройство; проверить, остаётся ли камера в стартовой позиции; для обзора добавить инъекцию движения мыши/тача или вращение через оверлей.
+Ниже — фактическая схема, реализованная и проверенная на реальном устройстве (Android 16, arm64-v8a).
+
+## Обновление 2026-12-28 (ночь): расшифровка OPS.Obfuscator, нативный мост и Secret FX Menu
+
+### Расшифровка `global-metadata.dat` (OPS.Obfuscator)
+
+Из `GlobalMetadata::Initialize` (`0x13bb550` в `libil2cpp.so`):
+- Заголовок `0x000..0x168` расшифровывается побайтно `b ^ ((i + 6) & 0xFF)` (поля перемешаны).
+- 7 таблиц расшифровываются в памяти по формулам `((off + k - 0x52) & 0xFF) ^ b` (режим `+`) или `((-off + k + 0x52) & 0xFF) ^ b` (режим `-`):
+  1. `methods` (`0x32a2c50`): `off = hdr[0x4c] + 0x38`, `sz = hdr[0xcc]` (36 байт/запись, `+`)
+  2. `properties` (`0x32a2c58`): `off = hdr[0x14] - 0x14`, `sz = hdr[0xd8]` (`-`)
+  3. `stringLiteral` (`0x32a2c60`): `off = hdr[0xe4] + 0x34`, `sz = hdr[0x128]` (`+`)
+  4. `string` (`0x32a2c68`): `off = hdr[0x54] - 0x34`, `sz = hdr[0x7c]` (`-`)
+  5. `assemblies` (`0x32a2c70`): `off = hdr[0xe8] + 0x40`, `sz = hdr[0x34]` (`+`)
+  6. `stringLiteralData` (`0x32a2c78`): `off = hdr[0x130] + 0x14`, `sz = hdr[0x48]` (`+`)
+  7. `fields` (`0x32a2c80`): `off = hdr[0x44] - 0x30`, `sz = hdr[0x12c]` (`-`)
+- `imagesOffset = hdr[0x64] - 0x20`, `typeDefinitionsOffset = hdr[0x10] + 0x18` (88 байт/запись).
+- `s_Il2CppCodegenRegistration` (`0x12223d0`) регистрирует `g_CodeRegistration = 0x2f0ae98`, `g_MetadataRegistration = 0x2ff2a08` (63 модуля, 68 801 метод с точными RVA).
+
+### Ключевые адреса и смещения (`Kord 0.5.5`, `libil2cpp.so` arm64-v8a)
+
+- `s_GlobalMetadata`: `0x32a2c38`
+- `GorillaLocomotion.Player` (переименован в `.gc`, TypeDefIndex 3007):
+  - `+0x20 headCollider`, `+0x28 bodyCollider`, `+0x30 leftHandFollower`, `+0x38 rightHandFollower`, `+0x40 rightHandTransform`, `+0x48 leftHandTransform`, `+0x78 Rigidbody`, `+0xf4 locomotionEnabledLayers`, `+0xf8/0xf9 wasLeft/RightHandTouching`, `+0xfa disableMovement`, `+0xfb ai`.
+  - `Player::Update`: `0x157f468` (ровно 16 байт, проверка `ai` + ветвление на `gc::cia` `0x157f478`).
+- `UnityEngine.InputSystem.XR.TrackedPoseDriver::PerformUpdate`: `0x2bb1250` (патчится на `RET` `0xD65F03C0`).
+- `Svyaz.RealtimeAvatar::mi`: `0x1497e10` (пролог `0xfc1c0fea`, копирует `LocalPlayer` `+0x48` -> `_head` `+0x30`, `_leftHand` `+0x38`, `_rightHand` `+0x40`; перехватывается для сетевых поз Secret Self-FX Menu).
+- Кэшированные icall-указатели `UnityEngine.XR.InputDevices` в `.bss`:
+  - `0x32a1810`: `GetDeviceAtXRNode(int node) -> uint64_t`
+  - `0x32a1830`: `TryGetFeatureValue_bool(uint64_t id, Il2CppString* usage, uint8_t* out)`
+  - `0x32a1838`: `TryGetFeatureValue_float(uint64_t id, Il2CppString* usage, float* out)`
+  - `0x32a1840`: `TryGetFeatureValue_Vector2f(uint64_t id, Il2CppString* usage, Vec2* out)`
+  - `0x32a1848`: `IsDeviceValid(uint64_t id) -> uint8_t`
+- `GorillaLocomotion.PlayerList` опрашивает `MenuButton` на LeftHand (node 4); `Book`/`Flesh`/`.du` — `Grip` (float); `PrivateCode` — `TriggerButton` (bool).
+
+### Архитектура плоского оверлея
+
+- `flat_overlay/native/kordflat.cpp` -> `lib/arm64-v8a/libkordflat.so` (собирается NDK `aarch64-linux-android29-clang++ -static-libstdc++ -fno-exceptions -fno-rtti -Wl,-z,max-page-size=16384`).
+- `flat_overlay/java/com/pangames/kord/{KordFlatActivity,KordHudView,KordBridge}.java` -> `classes2.dex` (компилируется с compile-only стабом `flat_overlay/stub/com/unity3d/player/UnityPlayerActivity.java`, в `classes2.dex` попадают только `com/pangames/kord/*.class`).
+- `tools/axml_patch.py` пересобирает UTF-16LE `RES_STRING_POOL`, заменяя `com.unity3d.player.UnityPlayerActivity` на `com.pangames.kord.KordFlatActivity`.
+
