@@ -155,3 +155,48 @@ fa 7d 6b 19 ae 9c 00 1d ee 61 a1 21 3a 29 24 25
 - UnityPy: https://github.com/K0lb3/UnityPy
 - androguard: https://github.com/androguard/androguard
 - apktool / apksigner / Android build-tools — понадобятся для пересборки и подписи APK.
+
+
+## Обновление 2026-12-28 (вечер): flat-запуск без краша
+
+### Что изменено в APK (tools/patch_apk_raw.py)
+
+Кроме `AndroidManifest.xml` и `boot.config`, патчится `assets/bin/Data/globalgamemanagers.assets` (склеенный из `.split0` + `.split1`, 1 556 264 байт; в APK размер файлов не меняется, патч идет в `.split1`):
+
+- `XRGeneralSettings` («Android Settings»), MonoScript 1458, объект на 0x17bee8 (в склеенном файле), payload 0x17bf18:
+  - `+0x00..+0x0b` PPtr `m_LoaderManagerInstance` (fileID=0, pathID=1800) -> нули;
+  - `+0x0c` `m_InitOnStartup` (1) -> 0 (4 байта с паддингом).
+- `XRManagerSettings` («Android Providers»), MonoScript 1676, объект на 0x17bb48, payload 0x17bb7c:
+  - `+0x00..+0x0b` три флага/байта, `+0x0c` count `m_Loaders` (1) -> 0 и PPtr (12 байт) -> нули. Из-за уменьшения читаемого массива Unity пишет безвредный warning `Read 68 bytes but expected 80 bytes`.
+
+### Результат на эмуляторе (run 52308867227, API 30 x86_64 + ARM-трансляция)
+
+- До патча XR-настроек: `Fatal signal 11` в `libOculusXRPlugin.so (OculusSystem::OculusSystem()+84)` <- `SetUserDefinedSettings+32` <- P/Invoke-трамплин в `libil2cpp.so` (0x2c74870..0x2c748f8, `blr x8` на 0x2c748e8, резолв через `il2cpp_resolve_icall` 0x13c7798).
+- После патча: краша нет. Лог (PID 4099):
+  - `I/IL2CPP: JNI_OnLoad`, `I/Unity: MemoryManager: Using 'Dynamic Heap' Allocator.`, `Built from '2022.3/staging'`, `Product Name: Kord`;
+  - `E/Unity: A scripted object (probably UnityEngine.XR.Management.XRManagerSettings?) has a different serialization layout when loading. (Read 68 bytes but expected 80 bytes)`;
+  - `I/Unity: XRGeneral Settings awakening...`, `D/Unity: loading library OVRPlugin`, `D/OVRPlugin: JNI_OnLoad`;
+  - `W/Unity: The referenced script (GorillaLocomotion.DesktopTestControls) on this Behaviour is missing!`
+  - `W/Unity: The referenced script on this Behaviour (Game Object 'GorillaPlayer') is missing!`
+  - `E/Unity: A scripted object (probably GorillaLocomotion.DesktopTestControls?) has a different serialization layout when loading. (Read 32 bytes but expected 44 bytes)`.
+- Скриншот на 80-й секунде чёрный (1880x844 PNG ~12 КБ), приложение живо (`mResumedActivity` = `UnityPlayerActivity`), сцена `level0` ещё грузилась.
+
+### Сцена level0 (UnityPy, 209 объектов)
+
+- `GorillaPlayer` (GO 39): MB 184 `GorillaLocomotion.DesktopTestControls` (44 байта: 3 float `9a99193e`=0.15, `00009040`=4.5, `10419a99`? — payload `000000000000000010419a99193e00009040`), MB 194 `HandStepSounds`, MB 204 `GorillaLocomotion.Player`, MB 205 `Unity.XR.CoreUtils.XROrigin`.
+- `LeftHand Controller` (GO 38) MB 207 и `RightHand Controller` (GO 41) MB 206: `UnityEngine.InputSystem.XR.TrackedPoseDriver` (InputSystem 1.7.0; биндинги `<XRController>{LeftHand}/devicePosition|deviceRotation|trackingState`, `<XRController>{RightHand}/...`).
+- `Main Camera` (GO 42) MB 208: `TrackedPoseDriver` (`<XRHMD>/centerEyePosition|centerEyeRotation|trackingState`) + MB 209 `ColorGrade`.
+- Остальные MB: `Svyaz.RealtimeView`/`Realtime`/`AutoReconnect`/`RealtimeAvatarManager` (Normal.Realtime), `GorillaLocomotion.TagGame`, `KeyPortal`, `SceneTeleporter`, `Feast`, `KeySpawn`, `TagGoal`, `DeathZone`, `Lurker`, `LurkerSpawner`, `VRPhysicsRig.GrassField`, UI `Text`, `GraphicRaycaster`, `CanvasScaler`, `EventSystem`, `StandaloneInputModule`.
+- В `global-metadata.dat` строка `DesktopTestControls` **отсутствует** (0 вхождений), `HandStepSounds`/`JoyTurn`/`Player`/`QuestRuntimeSettings` — присутствуют. Вывод: desktop-контролы вырезаны из Android-билда.
+- Полезные игровые строки в metadata: `leftTrigger`, `rightTrigger`, `gripVelocity`, `gripaxis`, `gripbutton`, `gripAngularVelocity`, `gripPose`, `joystick`, `GripAxis`, `GripButton`, `GripForce`, `PrimaryButton`.
+
+### Обновлённый emulator-скрипт в build.yml
+
+- 15 опросов по 20 с: `screen_$i.png`, `poll.txt` (pid, размер png, последние 12 строк логов процесса по маске Unity/IL2CPP/OVRPlugin/Oculus/XRGeneral/CRASH/Fatal), останов при размере png > 40000 три опроса подряд или смерти процесса; в конце `logcat.txt` целиком и `dumpsys window`.
+- Run `52310148028` (dispatch) запущен в 13:59:26 UTC; build успешен, emulator job шёл на момент паузы.
+
+### Идеи для flat-управления
+
+- DEX-оверлей: собрать в Actions `classes2.dex` (javac + d8) с подклассом `UnityPlayerActivity` (указать в манифесте), экранными джойстиком/кнопками; тач/кей-события отправлять в Unity (`dispatchTouchEvent`/`dispatchKeyEvent`/`onGenericMotionEvent`). Проверить, читает ли `GorillaLocomotion.Player` legacy `UnityEngine.Input` или InputSystem-устройства.
+- Если Player использует `UnityEngine.XR.InputDevices`/XRController — эмулировать XR-устройства нечем из Java; тогда вариант — патч `libil2cpp.so` (адресный) или пересборка логики на C# с использованием Unity-данных (UnityPy читает сцены/ресурсы).
+- Камера без XRHMD: TrackedPoseDriver не найдёт устройство; проверить, остаётся ли камера в стартовой позиции; для обзора добавить инъекцию движения мыши/тача или вращение через оверлей.
