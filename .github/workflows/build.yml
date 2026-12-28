@@ -45,13 +45,14 @@ jobs:
           CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++"
           "$CXX" --version
 
-          "$CXX" -shared -fPIC -O2 -std=c++17 -Wall -Wextra \
-            -Wl,--build-id=none -s \
+          "$CXX" -shared -fPIC -O2 -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra \
+            -static-libstdc++ -Wl,--build-id=none -Wl,-z,max-page-size=16384 -s \
             flat_overlay/native/kordflat.cpp \
             -llog -ldl -lm \
             -o overlay_out/libkordflat.so
           ls -lh overlay_out/libkordflat.so
           file overlay_out/libkordflat.so
+          readelf -d overlay_out/libkordflat.so | grep NEEDED || true
 
           # Locate Android platform jar + d8
           PLATFORM_JAR="$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"

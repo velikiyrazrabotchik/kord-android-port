@@ -82,7 +82,7 @@ public final class KordHudView extends View {
         dp = context.getResources().getDisplayMetrics().density;
 
         pBg.setStyle(Paint.Style.FILL);
-        pBg.setColor(0x5512161E);
+        pBg.setColor(0x7812161E);
 
         pStroke.setStyle(Paint.Style.STROKE);
         pStroke.setStrokeWidth(2.0f * dp);
