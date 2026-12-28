@@ -1,0 +1,137 @@
+name: Build flat Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_xr:
+        description: "Keep XR keys in boot.config (only manifest patch)"
+        type: boolean
+        default: false
+      run_emulator:
+        description: "Run emulator smoke test after build"
+        type: boolean
+        default: true
+  push:
+    paths:
+      - ".github/workflows/build.yml"
+      - "tools/patch_decoded.py"
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      apk_name: ${{ steps.sign.outputs.apk_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download base APK from private release
+        run: |
+          gh release download base-apk --repo "${{ github.repository }}" --pattern KORD_ORIGINAL.apk --output KORD_ORIGINAL.apk --clobber
+          sha256sum KORD_ORIGINAL.apk
+          ls -lh KORD_ORIGINAL.apk
+
+      - name: Install apktool
+        run: |
+          curl -sSL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
+          java -jar apktool.jar --version
+
+      - name: Decode APK
+        run: java -Xmx4g -jar apktool.jar d -f KORD_ORIGINAL.apk -o decoded
+
+      - name: Patch manifest and boot.config
+        run: |
+          python3 tools/patch_decoded.py decoded ${{ inputs.keep_xr && '--keep-xr' || '' }}
+          echo "--- manifest diff ---"
+          diff -u decoded/AndroidManifest.xml.orig decoded/AndroidManifest.xml || true
+          echo "--- boot.config ---"
+          cat decoded/assets/bin/Data/boot.config
+
+      - name: Build APK
+        run: java -Xmx4g -jar apktool.jar b decoded -o unsigned.apk
+
+      - name: Align and sign APK
+        id: sign
+        run: |
+          set -e
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          "$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias kord -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kord Flat Port,O=Android,C=US"
+          "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out Kord-Flat-debug.apk aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs Kord-Flat-debug.apk
+          sha256sum Kord-Flat-debug.apk | tee sha256.txt
+          ls -lh Kord-Flat-debug.apk
+          echo "apk_name=Kord-Flat-debug.apk" >> "$GITHUB_OUTPUT"
+          cp debug.keystore Kord-debug.keystore
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kord-flat-apk
+          path: |
+            Kord-Flat-debug.apk
+            Kord-debug.keystore
+            sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  emulator:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: kord-flat-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            mkdir -p out
+            set +e
+            adb shell getprop ro.product.cpu.abilist | tee out/abilist.txt
+            adb shell getprop ro.dalvik.vm.native.bridge | tee -a out/abilist.txt
+            adb install -r apk/Kord-Flat-debug.apk 2>&1 | tee out/install.txt
+            adb shell pm list packages | grep -i kord | tee -a out/install.txt
+            adb logcat -c
+            adb shell am start -W -n com.pangames.kord/com.unity3d.player.UnityPlayerActivity 2>&1 | tee out/start.txt
+            sleep 75
+            adb shell pidof com.pangames.kord | tee -a out/start.txt
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|kord" | head -20 | tee -a out/start.txt
+            adb logcat -d -v time > out/logcat.txt
+            adb exec-out screencap -p > out/screen.png
+            ls -la out
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kord-emulator-diagnostics
+          path: out
+          if-no-files-found: warn
+          retention-days: 14
