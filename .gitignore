@@ -1,0 +1,8 @@
+# Large / generated files — keep binaries out of git history where possible
+work/
+*.apk
+*.so
+!fake_openxr/build/.gitkeep
+__pycache__/
+*.pyc
+.venv/
