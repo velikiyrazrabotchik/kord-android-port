@@ -14,7 +14,8 @@ on:
   push:
     paths:
       - ".github/workflows/build.yml"
-      - "tools/patch_decoded.py"
+      - "tools/patch_apk_raw.py"
+      - "tools/axml_patch.py"
 
 permissions:
   contents: read
@@ -25,8 +26,6 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    outputs:
-      apk_name: ${{ steps.sign.outputs.apk_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,24 +35,9 @@ jobs:
           sha256sum KORD_ORIGINAL.apk
           ls -lh KORD_ORIGINAL.apk
 
-      - name: Install apktool
+      - name: Raw-patch manifest and boot.config (no apktool)
         run: |
-          curl -sSL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
-          java -jar apktool.jar --version
-
-      - name: Decode APK
-        run: java -Xmx4g -jar apktool.jar d -f KORD_ORIGINAL.apk -o decoded
-
-      - name: Patch manifest and boot.config
-        run: |
-          python3 tools/patch_decoded.py decoded ${{ inputs.keep_xr && '--keep-xr' || '' }}
-          echo "--- manifest diff ---"
-          diff -u decoded/AndroidManifest.xml.orig decoded/AndroidManifest.xml || true
-          echo "--- boot.config ---"
-          cat decoded/assets/bin/Data/boot.config
-
-      - name: Build APK
-        run: java -Xmx4g -jar apktool.jar b decoded -o unsigned.apk
+          python3 tools/patch_apk_raw.py KORD_ORIGINAL.apk Kord-Flat-unsigned.apk ${{ inputs.keep_xr && '--keep-xr' || '' }}
 
       - name: Align and sign APK
         id: sign
@@ -61,13 +45,18 @@ jobs:
           set -e
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           echo "build-tools: $BT"
-          "$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
+          "$BT/zipalign" -f -p 4 Kord-Flat-unsigned.apk aligned.apk
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias kord -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kord Flat Port,O=Android,C=US"
           "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out Kord-Flat-debug.apk aligned.apk
           "$BT/apksigner" verify --verbose --print-certs Kord-Flat-debug.apk
+          echo "--- patched manifest (badging) ---"
+          "$BT/aapt2" dump badging Kord-Flat-debug.apk | head -40 || true
+          echo "--- manifest xmltree (vr markers) ---"
+          "$BT/aapt2" dump xmltree Kord-Flat-debug.apk --file AndroidManifest.xml | grep -iE "headtracking|oculus|samsung|vr" || true
+          echo "--- boot.config in apk ---"
+          unzip -p Kord-Flat-debug.apk assets/bin/Data/boot.config
           sha256sum Kord-Flat-debug.apk | tee sha256.txt
           ls -lh Kord-Flat-debug.apk
-          echo "apk_name=Kord-Flat-debug.apk" >> "$GITHUB_OUTPUT"
           cp debug.keystore Kord-debug.keystore
 
       - name: Upload APK artifact
@@ -85,7 +74,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
