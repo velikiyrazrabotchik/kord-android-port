@@ -23,7 +23,9 @@
 - [x] Сделан и запушен в `velikiyrazrabotchik/fake-openxr-kord` минимальный stub `libopenxr_loader.so` (CMake + GitHub Actions, артефакт собран успешно) — запасной вариант, если понадобится подменить OpenXR loader.
 - [x] Создан этот приватный репозиторий `velikiyrazrabotchik/kord-android-port` и сохранён прогресс.
 - [x] Оригинальный APK загружен в приватный release `base-apk` (`KORD_ORIGINAL.apk`, SHA-256 `0159fe2c...c3239`), чтобы GitHub Actions могли его скачивать.
-- [x] Добавлены `tools/patch_decoded.py` и workflow `.github/workflows/build.yml` (apktool decode → патч манифеста и `boot.config` → rebuild → zipalign/apksigner → artifact `kord-flat-apk`; отдельный job `emulator` для smoke-теста на x86_64 Android 11 emulator).
+- [x] Добавлены `tools/patch_decoded.py` и workflow `.github/workflows/build.yml`.
+- [x] apktool 2.9.3 не смог пересобрать APK (падает на mipmap-ресурсах, run 52306491798). Решение: **raw-патч APK без apktool** — `tools/axml_patch.py` (правка бинарного `AndroidManifest.xml`: удалены `vr.headtracking`, category `com.oculus.intent.category.VR`, meta-data `focusaware`, `vr_only`, `supportedDevices`) + `tools/patch_apk_raw.py` (замена `AndroidManifest.xml` и `assets/bin/Data/boot.config` с удалением XR-ключей, остальные записи копируются как есть). Локально скрипт отработал: `Kord-Flat-unsigned.apk` = 221 909 908 байт (манифест 7000→6500 байт).
+- [x] Workflow `.github/workflows/build.yml` переписан на raw-патч: python-патч → zipalign → apksigner (debug keystore) → `aapt2 dump badging/xmltree` → artifact `kord-flat-apk`; job `emulator` (API 30 x86_64 google_apis) для smoke-теста установки/запуска.
 
 ## Текущая блокировка / ключевая проблема
 
