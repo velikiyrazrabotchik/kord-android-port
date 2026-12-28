@@ -109,11 +109,26 @@ jobs:
             adb shell pm list packages | grep -i kord | tee -a out/install.txt
             adb logcat -c
             adb shell am start -W -n com.pangames.kord/com.unity3d.player.UnityPlayerActivity 2>&1 | tee out/start.txt
-            sleep 75
-            adb shell pidof com.pangames.kord | tee -a out/start.txt
+            i=0
+            content=0
+            while [ $i -lt 15 ]; do
+              sleep 20
+              i=$((i+1))
+              pid=$(adb shell pidof com.pangames.kord | tr -d '\r')
+              echo "=== poll $i (t=$((i*20))s) pid=$pid ===" | tee -a out/poll.txt
+              adb exec-out screencap -p > out/screen_$i.png
+              sz=$(stat -c%s out/screen_$i.png)
+              echo "screen_$i.png size=$sz" | tee -a out/poll.txt
+              if [ -n "$pid" ]; then
+                adb logcat -d -v time | grep -E "Unity|IL2CPP|OVRPlugin|Oculus|XRGeneral|CRASH|Fatal signal|DEBUG" | grep -E "\( *$pid\)|CRASH|Fatal signal|DEBUG" | tail -12 | tee -a out/poll.txt
+              fi
+              if [ -z "$pid" ]; then echo "PROCESS DIED" | tee -a out/poll.txt; break; fi
+              if [ $sz -gt 40000 ]; then content=$((content+1)); else content=0; fi
+              if [ $content -ge 3 ]; then echo "screen has had content for 3 polls, stopping early" | tee -a out/poll.txt; break; fi
+            done
             adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|kord" | head -20 | tee -a out/start.txt
+            adb shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | tee -a out/poll.txt
             adb logcat -d -v time > out/logcat.txt
-            adb exec-out screencap -p > out/screen.png
             ls -la out
 
       - name: Upload emulator diagnostics
